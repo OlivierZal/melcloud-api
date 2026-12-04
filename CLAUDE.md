@@ -1648,13 +1648,15 @@ that re-derives it, never by hand.
   convention is maintained by hand, in review — a bespoke
   `no-restricted-syntax` selector for it was removed by decision
   (2026-07-28).
-- Metric caps (`complexity`, `max-depth`, `vitest/max-nested-describe`) are
-  pinned to measured codebase ceilings: exceeding one means refactor, not
-  bump. Prove any stricter option with an instrumented run (zero violations)
-  before adopting it.
+- Metric caps (`complexity`, `max-depth`, `vitest/max-nested-describe`)
+  hold a stated bound (McCabe's 10, three levels of nesting), never a
+  ceiling measured on this code: exceeding one means refactor, not bump.
+  A stricter option is taken on the practice it holds and the code adapts
+  in the adoption that brings it; an instrumented run measures what that
+  costs and decides nothing (the criterion configs' CLAUDE.md opens with).
 - Config comments are sober: one short line, only for non-obvious
   constraints (ownership by another tool, ordering, Node-version gates,
-  measured ceilings).
+  stated bounds).
 
 ## TypeScript & docs conventions
 
