@@ -61,7 +61,7 @@ const buildSettings = (
 ): HomeAtaDeviceData['settings'] =>
   Object.entries(settings).map(([name, value]) => ({ name, value }))
 
-export interface HomeDeviceDataOverrides {
+interface HomeDeviceDataOverrides {
   readonly capabilities?: Partial<HomeAtaDeviceCapabilities>
   readonly frostProtection?: HomeFrostProtection | null
   readonly holidayMode?: HomeHolidayMode | null
@@ -226,7 +226,7 @@ export const defaultHomeAtwCapabilities: HomeAtwDeviceCapabilities = {
   temperatureUnit: '',
 }
 
-export interface HomeAtwDeviceDataOverrides {
+interface HomeAtwDeviceDataOverrides {
   readonly capabilities?: Partial<HomeAtwDeviceCapabilities>
   readonly frostProtection?: HomeFrostProtection | null
   readonly holidayMode?: HomeHolidayMode | null

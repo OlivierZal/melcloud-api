@@ -27,6 +27,5 @@ export type {
   TransportConfig,
 } from './types.ts'
 
-export { BaseAPI } from './base.ts'
 export { ClassicAPI } from './classic.ts'
 export { HomeAPI } from './home.ts'

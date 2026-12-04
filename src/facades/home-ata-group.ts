@@ -30,9 +30,8 @@ import { allEqual, isValue } from '../utils.ts'
 /**
  * The facade slice the Classic group-state projection reads. Structural so
  * callers and tests can pass plain objects instead of a live facade.
- * @category Facades
  */
-export interface HomeAtaGroupSource {
+interface HomeAtaGroupSource {
   readonly operationMode: HomeOperationMode
   readonly power: boolean
   readonly setFanSpeed: HomeFanSpeed
