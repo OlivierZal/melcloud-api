@@ -75,7 +75,7 @@
     "src"
   ],
   "scripts": {
-    "build": "rm -rf dist && node ./node_modules/@typescript/native/bin/tsc --project tsconfig.build.json",
+    "build": "node -e \"fs.rmSync('dist', { force: true, recursive: true })\" && node ./node_modules/@typescript/native/bin/tsc --project tsconfig.build.json",
     "docs": "typedoc",
     "format": "prettier . --check",
     "format:fix": "prettier . --write",
@@ -96,7 +96,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@olivierzal/configs": "9.2.0",
+    "@olivierzal/configs": "9.3.0",
     "@types/node": "^26.1.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.0.0",
