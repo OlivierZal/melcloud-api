@@ -28,20 +28,12 @@ export {
   type ClassicDeviceErvFacade,
   type ClassicDeviceFacade,
   type ClassicDeviceFacadeAny,
-  type ClassicEnergyReportExtract,
   type ClassicFacade,
   type ClassicZoneFacade,
   isClassicAtaFacade,
   isClassicAtwFacade,
   isClassicErvFacade,
 } from './classic-types.ts'
-export {
-  type HomeAtaGroupSource,
-  aggregateClassicAtaGroupStates,
-  toClassicAtaGroupState,
-  toGroupFanSpeed,
-  toHomeAtaValues,
-} from './home-ata-group.ts'
 export { HomeBaseDeviceFacade } from './home-base-device.ts'
 export { HomeBuildingFacade } from './home-building.ts'
 export { HomeDeviceAtaFacade } from './home-device-ata.ts'

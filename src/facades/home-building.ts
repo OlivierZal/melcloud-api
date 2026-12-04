@@ -44,7 +44,7 @@ import { settleWrites } from './settle-writes.ts'
  * the facade manager so building facades reuse its per-device cache.
  * @internal
  */
-export type HomeAtaFacadeResolver = (
+type HomeAtaFacadeResolver = (
   model: HomeDevice<HomeAtaDeviceData>,
 ) => HomeDeviceAtaFacade
 

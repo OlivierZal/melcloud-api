@@ -11,11 +11,8 @@ export {
   ClassicRegistry,
 } from './classic-registry.ts'
 export {
-  type ClassicBaseBuilding,
-  type ClassicBaseDevice,
   type ClassicDeviceAny,
   type ClassicModel,
-  type ClassicModelKind,
   isClassicDeviceOfType,
 } from './classic-types.ts'
 export { ClassicFloor } from './floor.ts'
