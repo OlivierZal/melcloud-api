@@ -9,7 +9,7 @@ jobs:
       id-token: write
       packages: read
       pages: write
-    uses: OlivierZal/configs/.github/workflows/reusable-docs.yml@4c47521954103d84bcf4506565c52f7a3032c4ed # v10.0.0
+    uses: OlivierZal/configs/.github/workflows/reusable-docs.yml@65bc706879596200f53342691a558322bf0d920c # v10.1.0
     with:
       dry-run: ${{ inputs.dry-run || false }}
 name: Generate & deploy docs
