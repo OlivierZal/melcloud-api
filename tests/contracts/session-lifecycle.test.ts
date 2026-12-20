@@ -630,12 +630,12 @@ const stageHome = ({
 }): void => {
   homeWire.baseline = homeContextCount()
   homeWire.outcome = wire
-  homeRequest.mockImplementation(async ({ url }) =>
+  homeRequest.mockImplementation(async ({ url = HOME_CONTEXT_PATH }) =>
     resolved(
       answerWire(homeWire, {
         cycleCount: homeContextCount(),
         driftedPayload: homeDriftedPayload,
-        path: url ?? HOME_CONTEXT_PATH,
+        path: url,
         payload: homePayload,
       }),
     ),

@@ -22,8 +22,11 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   `typescript` name aliases `@typescript/typescript6` (the TS6 JS API)
   for the tools that import it (typedoc, typescript-eslint), while
   `@typescript/native` is the native 7.x compiler running typecheck and
-  build — until TS 7.1 ships its programmatic API. Never shorten the
-  path. Not because a bare `tsc` runs the wrong compiler today:
+  build. TypeScript 7.1 ships its programmatic API, which typescript-eslint
+  reaches only through an experimental backend: its packages and typedoc
+  still declare a TypeScript 6 peer, so the alias stays until they move.
+  Never shorten the path. Not because a bare `tsc` runs the wrong
+  compiler today:
   re-measured 2026-11-22, in this tree and in fresh installs under npm
   10.9.8 and 11.20.0, `.bin/tsc` is the native 7.x compiler and `tsc6`
   the only shim of the TypeScript 6 compat package (it was the other way
