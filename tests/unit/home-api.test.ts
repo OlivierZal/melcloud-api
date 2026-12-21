@@ -51,6 +51,8 @@ import {
 } from '../home-fixtures.ts'
 
 const MS_PER_SECOND = 1000
+const MS_PER_MINUTE = 60 * MS_PER_SECOND
+const MS_PER_HOUR = 60 * MS_PER_MINUTE
 
 const BASE_URL = 'https://melcloudhome.com'
 const COGNITO = 'https://live-melcloudhome.auth.eu-west-1.amazoncognito.com'
@@ -191,6 +193,37 @@ const NO_HOME_LOG =
 
 const countTokenCalls = (): number =>
   mockFetch.mock.calls.filter((call) => isTokenEndpointCall(call)).length
+
+const countSignIns = (): number =>
+  mockFetch.mock.calls.filter(
+    ([url]) => typeof url === 'string' && url.includes('/connect/par'),
+  ).length
+
+// A held exchange at the token endpoint: the test answers it once the
+// client is known to be waiting for it.
+const holdTokenEndpoint = (): {
+  readonly asked: Promise<null>
+  readonly answer: (response: Response) => void
+} => {
+  const asked = Promise.withResolvers<null>()
+  const held = Promise.withResolvers<Response>()
+  mockFetch.mockImplementationOnce(async () => {
+    asked.resolve(null)
+    return held.promise
+  })
+  return { answer: held.resolve, asked: asked.promise }
+}
+
+// An answer whose body breaks off while it is read, as a connection
+// cut mid-answer does.
+const cutAnswer = (): Response =>
+  new Response(
+    new ReadableStream({
+      start: (controller): void => {
+        controller.error(new TypeError('terminated'))
+      },
+    }),
+  )
 
 // `fetch` against a server that never answers: nothing happens until
 // the request's own signal gives up, and the request then fails with
@@ -480,9 +513,13 @@ describe('melcloud home API', () => {
     it('should return null when a definitive 401 clears the session', async () => {
       setupSuccessfulLogin()
       const api = await createApi()
-      // 401 → refresh-token exchange and OIDC resume both fail (fetch
-      // queue exhausted) → reauthenticate clears the user state.
+      // 401 → the token endpoint refuses the grant → reauthenticate
+      // clears the user state, and the OIDC resume that follows fails
+      // (fetch queue exhausted).
       mockRequest.mockRejectedValueOnce(httpUnauthorized())
+      mockFetch.mockResolvedValueOnce(
+        mockFetchResponse({ error: 'invalid_grant' }, {}, 400),
+      )
       const user = await api.getUser()
 
       expect(user).toBeNull()
@@ -1654,6 +1691,35 @@ describe('melcloud home API', () => {
             mockFetch.mockRejectedValueOnce(new TypeError('fetch failed'))
           },
         },
+        {
+          // The words of workerd for a connection refused or lost.
+          what: 'a transport failure in other words',
+          stage: (): void => {
+            mockFetch.mockRejectedValueOnce(
+              new Error('Network connection lost.'),
+            )
+          },
+        },
+        {
+          what: 'an answer cut while it is read',
+          stage: (): void => {
+            mockFetch.mockResolvedValueOnce(cutAnswer())
+          },
+        },
+        {
+          what: 'a page that is no token response',
+          stage: (): void => {
+            mockFetch.mockResolvedValueOnce(
+              new Response('<html>Service unavailable</html>'),
+            )
+          },
+        },
+        ...[403, 408, 501, 522].map((status) => ({
+          what: `a ${String(status)} the token endpoint does not refuse with`,
+          stage: (): void => {
+            mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, status))
+          },
+        })),
       ])(
         'should keep the session when the renewal meets $what',
         async ({ stage }) => {
@@ -1683,54 +1749,385 @@ describe('melcloud home API', () => {
         await expect(api.fetch()).resolves.toStrictEqual([])
 
         expect(settingManager.get('refreshToken')).toBe('persisted-refresh')
+        expect(settingManager.get('renewalBackoffUntil')).toBeNull()
         expect(onAuthenticationLost).not.toHaveBeenCalled()
       })
 
-      it('should end the session when the renewal is refused', async () => {
-        const { api, onAuthenticationLost, settingManager } =
-          await openRenewableSession()
-        mockFetch.mockResolvedValueOnce(
-          mockFetchResponse({ error: 'invalid_grant' }, {}, 400),
+      // The host gave up: no request is to leave on its behalf, and a
+      // sign-in made on a signal that has fired fails before it is sent,
+      // booking a pause on sign-ins for a sign-in nobody made.
+      it('should neither sign in nor pause sign-ins once the host has given up during the renewal', async () => {
+        const controller = new AbortController()
+        const { settingManager } = persistedSessionStore()
+        mockRequest.mockResolvedValueOnce(
+          mockHttpResponse(mockContext, {}, 200),
         )
+        const api = await melCloudHomeApi.create({
+          abortSignal: controller.signal,
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+        mockRequest.mockRejectedValueOnce(httpUnauthorized())
+        mockFetch.mockImplementationOnce(async () => {
+          controller.abort(new Error('the host gave up'))
+          await Promise.resolve()
+          throw new Error('the host gave up')
+        })
 
         await expect(api.fetch()).resolves.toStrictEqual([])
 
-        expect(api.isAuthenticated()).toBe(false)
-        expect(settingManager.get('refreshToken')).toBe('')
-        expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
+        expect({
+          loginBackoffUntil: settingManager.get('loginBackoffUntil'),
+          refreshToken: settingManager.get('refreshToken'),
+          signIns: countSignIns(),
+        }).toStrictEqual({
+          loginBackoffUntil: null,
+          refreshToken: 'persisted-refresh',
+          signIns: 0,
+        })
       })
 
-      it('should renew at a later request, with the grant it kept', async () => {
-        vi.useFakeTimers()
-        mockTemporalNowInstant()
-        try {
-          const { api, settingManager } = await openRenewableSession()
-          mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
-          await api.fetch()
-          // One recovery a second is all a client attempts.
-          vi.advanceTimersByTime(MS_PER_SECOND)
-          mockRequest.mockRejectedValueOnce(httpUnauthorized())
+      it('should neither sign in nor pause sign-ins once the host has given up during a renewal ahead of a request', async () => {
+        const controller = new AbortController()
+        const { settingManager } = createSettingStore({
+          accessToken: 'expired-token',
+          expiry: Temporal.Now.instant().subtract({ minutes: 1 }).toString(),
+          password: 'pass',
+          refreshToken: 'persisted-refresh',
+          username: 'user@test.com',
+        })
+        mockFetch.mockImplementationOnce(async () => {
+          controller.abort(new Error('the host gave up'))
+          await Promise.resolve()
+          throw new Error('the host gave up')
+        })
+        mockRequest.mockRejectedValue(new Error('the host gave up'))
+
+        const api = await melCloudHomeApi.create({
+          abortSignal: controller.signal,
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+
+        expect({
+          isAuthenticated: api.isAuthenticated(),
+          loginBackoffUntil: settingManager.get('loginBackoffUntil'),
+          signIns: countSignIns(),
+        }).toStrictEqual({
+          isAuthenticated: true,
+          loginBackoffUntil: null,
+          signIns: 0,
+        })
+      })
+
+      // The token endpoint's own refusals (RFC 6749, section 5.2): a 400
+      // for a grant it holds invalid, a 401 for a client it does not know.
+      it.each([
+        { error: 'invalid_grant', status: 400 },
+        { error: 'invalid_client', status: 401 },
+      ])(
+        'should end the session when the renewal is refused with a $status',
+        async ({ error, status }) => {
+          const { api, onAuthenticationLost, settingManager } =
+            await openRenewableSession()
           mockFetch.mockResolvedValueOnce(
+            mockFetchResponse({ error }, {}, status),
+          )
+
+          await expect(api.fetch()).resolves.toStrictEqual([])
+
+          expect(api.isAuthenticated()).toBe(false)
+          expect(settingManager.get('refreshToken')).toBe('')
+          expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
+        },
+      )
+
+      // A grant kept is renewed again, once the token endpoint has had
+      // the time it asked for: a minute when it named none, as long as
+      // it asked otherwise, two hours at most. Meanwhile no request asks
+      // it again, whatever the requests that come.
+      it.each([
+        { answer: { status: 503 }, asked: 'nothing', pausedMs: MS_PER_MINUTE },
+        {
+          answer: { headers: { 'retry-after': '3600' }, status: 429 },
+          asked: 'an hour',
+          pausedMs: MS_PER_HOUR,
+        },
+        {
+          answer: { headers: { 'retry-after': '86400' }, status: 429 },
+          asked: 'a day',
+          pausedMs: 2 * MS_PER_HOUR,
+        },
+        {
+          answer: { headers: { 'retry-after': 'soon' }, status: 503 },
+          asked: 'something unreadable',
+          pausedMs: MS_PER_MINUTE,
+        },
+        {
+          // No pause at all is not one to take at its word: the next
+          // request would ask again.
+          answer: { headers: { 'retry-after': '0' }, status: 503 },
+          asked: 'no pause',
+          pausedMs: MS_PER_MINUTE,
+        },
+        {
+          // Delta-seconds are whole: a fraction is no pause Temporal holds.
+          answer: { headers: { 'retry-after': '1.5' }, status: 503 },
+          asked: 'a fraction of a second',
+          pausedMs: MS_PER_MINUTE,
+        },
+      ])(
+        'should leave the token endpoint alone for $pausedMs ms when it asked for $asked',
+        async ({ answer: { headers = {}, status }, pausedMs }) => {
+          vi.useFakeTimers()
+          mockTemporalNowInstant()
+          try {
+            const { api, settingManager } = await openRenewableSession()
+            // The access token outlives the pause: only the 401s renew.
+            settingManager.set(
+              'expiry',
+              Temporal.Now.instant().add({ hours: 24 }).toString(),
+            )
+            mockFetch.mockResolvedValueOnce(
+              mockFetchResponse({}, headers, status),
+            )
+            await api.fetch()
+            vi.advanceTimersByTime(pausedMs - MS_PER_SECOND)
+            mockRequest.mockRejectedValueOnce(httpUnauthorized())
+            await api.fetch()
+
+            expect(countTokenCalls()).toBe(1)
+
+            vi.advanceTimersByTime(MS_PER_SECOND)
+            mockRequest.mockRejectedValueOnce(httpUnauthorized())
+            mockFetch.mockResolvedValueOnce(
+              mockFetchResponse({
+                ...homeTokenResponse,
+                access_token: 'renewed-later',
+              }),
+            )
+            mockRequest.mockResolvedValueOnce(
+              mockHttpResponse(mockContext, {}, 200),
+            )
+
+            await expect(api.fetch()).resolves.toStrictEqual([
+              homeContextBuilding,
+            ])
+
+            expect(settingManager.get('accessToken')).toBe('renewed-later')
+            expect(countTokenCalls()).toBe(2)
+            expect(settingManager.get('renewalBackoffUntil')).toBe('')
+          } finally {
+            vi.mocked(Temporal.Now.instant).mockRestore()
+            vi.useRealTimers()
+          }
+        },
+      )
+
+      it('should say for how long it leaves the token endpoint alone', async () => {
+        const logger = createLogger()
+        const { api } = await openRenewableSession({ logger })
+        mockFetch.mockResolvedValueOnce(
+          mockFetchResponse({}, { 'retry-after': '90' }, 429),
+        )
+
+        await api.fetch()
+
+        expect(logger.log).toHaveBeenCalledWith(
+          '[Home]',
+          'Token renewals paused for 1 minute, 30 seconds',
+        )
+      })
+
+      // An access token past its expiry is renewed ahead of each request:
+      // without the pause, every request asked again, then once more on
+      // its 401.
+      it('should ask the token endpoint once, not at every request, for a session past its expiry', async () => {
+        const { settingManager } = createSettingStore({
+          accessToken: 'expired-token',
+          expiry: Temporal.Now.instant().subtract({ hours: 1 }).toString(),
+          refreshToken: 'persisted-refresh',
+        })
+        mockFetch.mockResolvedValue(
+          mockFetchResponse({}, { 'retry-after': '3600' }, 429),
+        )
+        mockRequest.mockRejectedValue(httpUnauthorized())
+        const api = await melCloudHomeApi.create({
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+
+        await api.fetch()
+        await api.fetch()
+        await api.fetch()
+
+        expect(countTokenCalls()).toBe(1)
+        expect(api.isAuthenticated()).toBe(true)
+      })
+
+      // A host whose client lives one request reads the pause from what
+      // the previous client stored.
+      it('should hold the pause for the next client over the same settings', async () => {
+        const { api, settingManager } = await openRenewableSession()
+        mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
+        await api.fetch()
+        api[Symbol.dispose]()
+        mockRequest.mockRejectedValueOnce(httpUnauthorized())
+
+        const next = await melCloudHomeApi.create({
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+
+        expect(countTokenCalls()).toBe(1)
+        expect(next.isAuthenticated()).toBe(true)
+      })
+
+      it('should lift the pause with the session it belonged to', async () => {
+        const { api, settingManager } = await openRenewableSession()
+        mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
+        await api.fetch()
+
+        expect(settingManager.get('renewalBackoffUntil')).not.toBeNull()
+
+        api.logOut()
+
+        expect(settingManager.get('renewalBackoffUntil')).toBe('')
+      })
+
+      // A sign-out ends the session the renewal was asked for: what the
+      // token endpoint answers after it brings nothing back. The renewal
+      // made ahead of a request is the one no guard of the core covers.
+      it('should stay signed out when a renewal lands after the sign-out', async () => {
+        const { settingManager } = createSettingStore({
+          accessToken: 'persisted-token',
+          expiry: Temporal.Now.instant().add({ hours: 1 }).toString(),
+          refreshToken: 'persisted-refresh',
+        })
+        mockRequest.mockResolvedValueOnce(
+          mockHttpResponse(mockContext, {}, 200),
+        )
+        const api = await melCloudHomeApi.create({
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+        // The hour has passed: the access token is due for renewal.
+        settingManager.set(
+          'expiry',
+          Temporal.Now.instant().subtract({ minutes: 1 }).toString(),
+        )
+        const { answer, asked } = holdTokenEndpoint()
+        mockRequest.mockResolvedValueOnce(mockHttpResponse({}, {}, 200))
+        const read = api.getAtaEnergy('device-1', {
+          from: '2026-08-01T00:00:00Z',
+          interval: 'Day',
+          to: '2026-08-02T00:00:00Z',
+        })
+        await asked
+        api.logOut()
+        answer(
+          mockFetchResponse({
+            ...homeTokenResponse,
+            access_token: 'renewed-too-late',
+          }),
+        )
+
+        await read
+
+        expect(api.isAuthenticated()).toBe(false)
+        expect(settingManager.get('accessToken')).toBe('')
+        expect(settingManager.get('refreshToken')).toBe('')
+      })
+
+      // A session that ended while its renewal was in flight (refused
+      // elsewhere) is signed back in from the credentials still stored,
+      // ahead of the request, as one that ended before it would be.
+      it('should sign back in when the session ended while it was being renewed', async () => {
+        const { settingManager } = persistedSessionStore()
+        mockRequest.mockResolvedValueOnce(
+          mockHttpResponse(mockContext, {}, 200),
+        )
+        const api = await melCloudHomeApi.create({
+          baseURL: BASE_URL,
+          settingManager,
+          transport: mockHttpClient,
+        })
+        settingManager.set(
+          'expiry',
+          Temporal.Now.instant().subtract({ minutes: 1 }).toString(),
+        )
+        const { answer, asked } = holdTokenEndpoint()
+        setupSuccessfulLogin()
+        mockRequest.mockResolvedValueOnce(mockHttpResponse({}, {}, 200))
+        const read = api.getAtaEnergy('device-1', {
+          from: '2026-08-01T00:00:00Z',
+          interval: 'Day',
+          to: '2026-08-02T00:00:00Z',
+        })
+        await asked
+        settingManager.set('accessToken', '')
+        settingManager.set('refreshToken', '')
+        answer(
+          mockFetchResponse({
+            ...homeTokenResponse,
+            access_token: 'renewed-too-late',
+          }),
+        )
+        await read
+
+        expect(countSignIns()).toBe(1)
+        expect(settingManager.get('accessToken')).not.toBe('renewed-too-late')
+      })
+
+      // The grant may change hands while the token endpoint answers (a
+      // sign-in, another renewal): what it says of the grant left behind
+      // neither replaces nor ends the session that replaced it.
+      it.each([
+        {
+          outcome: 'renewed',
+          answer: (): Response =>
             mockFetchResponse({
               ...homeTokenResponse,
-              access_token: 'renewed-later',
+              access_token: 'renewed-stale',
             }),
-          )
+        },
+        {
+          outcome: 'refused',
+          answer: (): Response =>
+            mockFetchResponse({ error: 'invalid_grant' }, {}, 400),
+        },
+      ])(
+        'should keep the session that replaced a grant $outcome meanwhile',
+        async ({ answer: respond }) => {
+          const { api, onAuthenticationLost, settingManager } =
+            await openRenewableSession()
+          const { answer, asked } = holdTokenEndpoint()
+          const read = api.fetch()
+          await asked
+          settingManager.set('accessToken', 'replacing-token')
+          settingManager.set('refreshToken', 'replacing-refresh')
           mockRequest.mockResolvedValueOnce(
             mockHttpResponse(mockContext, {}, 200),
           )
+          answer(respond())
 
-          await expect(api.fetch()).resolves.toStrictEqual([
-            homeContextBuilding,
-          ])
+          await expect(read).resolves.toStrictEqual([homeContextBuilding])
 
-          expect(settingManager.get('accessToken')).toBe('renewed-later')
-          expect(countTokenCalls()).toBe(2)
-        } finally {
-          vi.mocked(Temporal.Now.instant).mockRestore()
-          vi.useRealTimers()
-        }
-      })
+          expect({
+            accessToken: settingManager.get('accessToken'),
+            refreshToken: settingManager.get('refreshToken'),
+          }).toStrictEqual({
+            accessToken: 'replacing-token',
+            refreshToken: 'replacing-refresh',
+          })
+          expect(onAuthenticationLost).not.toHaveBeenCalled()
+        },
+      )
     })
 
     it('should not retry when the retry budget is already consumed', async () => {

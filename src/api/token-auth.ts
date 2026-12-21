@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 
-import { isTransientFailure, logFailure } from '@olivierzal/api-core'
+import { logFailure } from '@olivierzal/api-core'
 import { CookieJar } from 'tough-cookie'
 
 import type { HomeTokenResponse } from '../types/index.ts'
@@ -13,6 +13,7 @@ import {
   readHeaders,
 } from '../http/index.ts'
 import { redaction } from '../observability/context.ts'
+import { Temporal } from '../temporal.ts'
 import {
   HomeParResponseSchema,
   HomeTokenResponseSchema,
@@ -567,26 +568,45 @@ export const performTokenAuth = async ({
 
 /**
  * What a renewal of the access token came to: the new tokens, a grant
- * the endpoint refused, or a failure that says nothing of the grant.
+ * the endpoint refused, or a failure that says nothing of the grant,
+ * with the pause the endpoint asked for when it named one.
  */
 export type TokenRenewal =
   | { readonly kind: 'refused' }
   | { readonly kind: 'renewed'; readonly tokens: HomeTokenResponse }
-  | { readonly kind: 'undecided' }
+  | {
+      readonly kind: 'undecided'
+      readonly retryAfter: Temporal.Duration | null
+    }
 
-// A failed exchange that says nothing of the grant: the endpoint did not
-// answer for it (a server error, a transport failure, the request's own
-// limit), asked to be left alone (a throttle), or the caller gave up.
-// Anything else reads as a refusal, an answer this flow has no name for
-// included: a grant kept on a refusal nobody recognised would be renewed
-// in vain at every request, and nothing would ever sign in over it.
-const isRenewalUndecided = (
-  error: unknown,
-  { abortSignal }: RequestLimits,
-): boolean =>
-  abortSignal?.aborted === true ||
-  isTransientFailure(error) ||
-  (isHttpError(error) && error.response.status === HttpStatus.TooManyRequests)
+// The token endpoint's own refusals (RFC 6749, section 5.2): a 400 for a
+// grant it holds invalid, expired or revoked, a 401 for a client it does
+// not know. Nothing else answers for the grant: a server error, a
+// throttle, a page an intermediary put in its place, an answer cut short
+// or unreadable, a transport failure whatever the runtime calls it, the
+// caller's own abort. Telling a failure by its wording read Node's alone
+// (`fetch failed`): workerd's `Network connection lost.` ended sessions
+// nobody had refused.
+const REFUSAL_STATUSES: ReadonlySet<number> = new Set([
+  HttpStatus.BadRequest,
+  HttpStatus.Unauthorized,
+])
+
+const isRenewalRefused = (error: unknown): boolean =>
+  isHttpError(error) && REFUSAL_STATUSES.has(error.response.status)
+
+// The pause the endpoint asked for, in RFC 9110's delta-seconds, the form
+// a throttle or an unavailable server sends. Another form reads as none.
+const toRetryAfter = (error: unknown): Temporal.Duration | null => {
+  if (!isHttpError(error)) {
+    return null
+  }
+  const value = error.response.headers['retry-after']
+  const seconds = typeof value === 'string' ? Number(value) : Number.NaN
+  return Number.isSafeInteger(seconds) && seconds > 0
+    ? Temporal.Duration.from({ seconds })
+    : null
+}
 
 /**
  * Exchange a refresh token for a fresh access token. It never throws:
@@ -601,7 +621,8 @@ const isRenewalUndecided = (
  * @param options.logger - Sink the failure line is written to.
  * @returns The new tokens, or which of the two failures it met: a
  * grant the endpoint refused is spent, one it gave no verdict on is
- * still the caller's to renew.
+ * still the caller's to renew, once the pause the endpoint asked for
+ * has run.
  */
 export const refreshAccessToken = async ({
   limits,
@@ -624,6 +645,8 @@ export const refreshAccessToken = async ({
     return { kind: 'renewed', tokens: await tokenRequest(request) }
   } catch (error) {
     logFailure(logger, 'Refresh token exchange failed:', error)
-    return { kind: isRenewalUndecided(error, limits) ? 'undecided' : 'refused' }
+    return isRenewalRefused(error)
+      ? { kind: 'refused' }
+      : { kind: 'undecided', retryAfter: toRetryAfter(error) }
   }
 }

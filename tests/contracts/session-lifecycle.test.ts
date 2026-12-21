@@ -654,7 +654,7 @@ const homeDriver: SessionLifecycleDriver = {
     'AuthenticationError: MELCloud rejected the credentials — caused by HttpError: Unauthorized',
   registryCycleCount: homeContextCount,
   registryPayload: homePayload,
-  sessionKeys: ['accessToken', 'refreshToken'],
+  sessionKeys: ['accessToken', 'refreshToken', 'renewalBackoffUntil'],
   stage: stageHome,
   create: async (config) => {
     const api = await HomeAPI.create({

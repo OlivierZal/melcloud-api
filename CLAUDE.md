@@ -818,31 +818,62 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   a session held but not yet named: no dialect can be in that state any
   more, so the rung could only run over a refused credential, where it
   spent a listing and changed nothing.
-  What ENDS a session is a refusal, and the renewal now tells one from
-  a failure. A `401` on a request sends `HomeAPI.reauthenticate` to the
+  What ENDS a session is a refusal, and the renewal tells one from a
+  failure. A `401` on a request sends `HomeAPI.reauthenticate` to the
   token endpoint first, and until 63.0.0 ANY failure there cleared the
   session before the sign-in that followed: seen red on a `503`, a
   `429`, a transport failure and the host's own abort, each of which
   left a host with no credentials at hand signed out for good, a loss
   announced, over a grant nobody had refused. `refreshAccessToken`
   answers what the exchange came to (`TokenRenewal`: `renewed`,
-  `refused` or `undecided`), and the session is cleared on `refused`
-  alone, or when there was no refresh token and the `401` stands by
-  itself. `undecided` is what says nothing of the grant: a failure the
-  core classifies as transient (a 5xx, `fetch failed`, the request's
-  own limit), a `429`, the caller's abort. ANYTHING ELSE reads as a
-  refusal, an answer this flow has no name for included, and that
-  direction is deliberate: a grant kept on a refusal nobody recognised
-  would be renewed in vain at every request, with no sign-in ever
-  taking its place and no loss ever announced. The sign-in that follows
-  a failed renewal is unchanged: `resumeSession()` still runs, so a
-  host with credentials signs in as before (a renewal the server never
-  answers still falls back to it, 62.2.0's clause), and one without
-  keeps its grant for a later request (a client attempts one recovery
-  a second, the core's guard). NOT done, weighed: skipping that sign-in
-  after an `undecided` renewal. It would spare a sign-in while the
-  token endpoint is down, and it would leave a grant that endpoint
-  answers `500` for, for good, with nothing ever signing in over it.
+  `refused`, or `undecided` with the pause the endpoint asked for). A
+  refusal is the token endpoint's own (RFC 6749, section 5.2): a `400`
+  for a grant it holds invalid, a `401` for a client it does not know.
+  EVERYTHING ELSE is `undecided`: a 5xx or a 52x, a `408`, a `429`, a
+  `403` an intermediary answered in its place, a `200` that is no token
+  response, an answer cut while it is read, a transport failure whatever
+  the runtime calls it, the caller's abort. The first draft of 63.0.0
+  drew the line the other way round, keeping the failures the core
+  classifies as transient and reading anything else as a refusal: the
+  independent review (2026-12-21) measured on workerd that a refused
+  connection and an answer cut mid-body throw
+  `Network connection lost.`, which no `fetch failed` matcher knows, so
+  the connector signed in over sessions nobody had refused. A failure
+  told by its wording is one runtime's. The session is cleared on
+  `refused` alone, or when there was no refresh token and the `401`
+  stands by itself.
+  A grant kept needs a pause, or it is asked for at every request: an
+  access token past its expiry is renewed ahead of each request
+  (`needsSessionRefresh`, which the core's one-a-second guard on the
+  `401` path does not cover), then once more on that request's `401`.
+  The same review measured it: six token requests for four requests in
+  one second, sixty in thirty minutes of a client inside its own
+  two-hour sign-in pause, where 62.4.1, which cleared the grant, sent
+  two and none. An `undecided` renewal now leaves the token endpoint
+  alone for the pause it asked for (`Retry-After` in delta-seconds), two
+  hours at most, a minute when it named none, zero or a fraction: the
+  core's own figures for a throttled and a failed sign-in. The pause is
+  `renewalBackoffUntil`, persisted with the session, so that a host
+  whose client lives one request honours it too; a renewal that succeeds
+  lifts it, and so does whatever clears the session. The host's own
+  abort pauses nothing: it says nothing of the endpoint. Measured on the
+  review's own reproduction: one token request for that burst, none in
+  the half-hour that follows.
+  The sign-in that follows a failed renewal is unchanged:
+  `resumeSession()` still runs, so a host with credentials signs in as
+  before (a renewal the server never answers still falls back to it,
+  62.2.0's clause), and one without keeps its grant for a request after
+  the pause. Two exceptions, both from the review. No sign-in follows
+  once the host has given up: begun on a signal that has fired, it
+  failed before it was sent and booked a minute's pause on sign-ins for
+  a sign-in nobody made. And an exchange whose grant changed hands while
+  the endpoint answered (a sign-out ended it, a sign-in or another
+  renewal replaced it) stores nothing and ends nothing, the session held
+  being what the caller reads: a renewal that landed after a sign-out
+  signed the client back in. NOT done, weighed: skipping that sign-in
+  after an `undecided` renewal. It would spare a sign-in while the token
+  endpoint is down, and it would leave a grant that endpoint answers
+  `500` for, for good, with nothing ever signing in over it.
 
 - Secrets never travel inside a thrown error. `HttpError` redacts its
   whole snapshot at construction — request headers, BODY and query
