@@ -1976,6 +1976,9 @@ describe('sessionLifecycle — Home-only: a probe that ends with no verdict', ()
     homeDriver.stage({ login: 'accept', wire: 'unavailable' })
 
     const booting = homeDriver.create({ settingManager })
+    // Two rounds of retries, each with its own window: the probe's,
+    // then those of the listing the sign-in enforces.
+    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
     await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
     const { api } = await booting
 
