@@ -1,6 +1,6 @@
 {
   "name": "@olivierzal/melcloud-api",
-  "version": "62.3.1",
+  "version": "62.4.0",
   "description": "MELCloud API for Node.js",
   "keywords": [
     "melcloud",
@@ -67,6 +67,10 @@
     "./temporal": {
       "types": "./dist/temporal.d.ts",
       "default": "./dist/temporal.js"
+    },
+    "./zones": {
+      "types": "./dist/zones.d.ts",
+      "default": "./dist/zones.js"
     }
   },
   "types": "dist/index.d.ts",

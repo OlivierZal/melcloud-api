@@ -18,6 +18,7 @@ const WEBVIEW_FLOOR_FILES = [
   'src/temperature-range.ts',
   'src/temporal.ts',
   'src/utils.ts',
+  'src/zones.ts',
 ]
 
 const config: Config[] = defineConfig([

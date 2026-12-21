@@ -138,6 +138,13 @@ export type {
   Success,
   UndefinedTolerant,
 } from './types/index.ts'
+export type {
+  ListedZone,
+  MergedBuildingItem,
+  MergedBuildingZone,
+  SameNamePair,
+  TopLevelZone,
+} from './zones.ts'
 
 export {
   type BaseAPIAdapter,
@@ -322,3 +329,19 @@ export {
 } from './temperature-range.ts'
 export { Temporal } from './temporal.ts'
 export { err, mapResult, ok } from './types/index.ts'
+export {
+  getHomeBuildingId,
+  getHomeDeviceId,
+  getSubzones,
+  getZoneId,
+  isHomeBuildingValue,
+  isHomeDeviceValue,
+  isMergedBuildingValue,
+  mergeSameNameBuildings,
+  pairSameNameBuildings,
+  sortByBuilding,
+  tagSameNameBuildings,
+  toBuildingKey,
+  toMergedItem,
+  toMergedValue,
+} from './zones.ts'

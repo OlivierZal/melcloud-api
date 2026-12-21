@@ -198,6 +198,34 @@ const heat = async (group: AtaGroup): Promise<void> => {
 
 On a read, a `null` field means the units differ. On a write, a field that is left out or `null` stays as it is. A building facade also switches every unit it covers with `updatePower(true)`. `combineAtaGroups([a, b])` makes one group of several, for a house split between two accounts: it reads all of them or fails, and writes to every one of them, without rollback.
 
+### List the zones of both accounts as one
+
+A house can be in both accounts, its older units on MELCloud Classic and its newer ones on MELCloud Home. `/zones` makes one list of the two, the way a zone picker shows it:
+
+```ts title="zones"
+import type { ClassicAPI, HomeAPI } from '@olivierzal/melcloud-api'
+import {
+  type TopLevelZone,
+  mergeSameNameBuildings,
+  sortByBuilding,
+  tagSameNameBuildings,
+} from '@olivierzal/melcloud-api/zones'
+
+const listZones = (classic: ClassicAPI, home: HomeAPI): TopLevelZone[] =>
+  tagSameNameBuildings(
+    sortByBuilding(
+      mergeSameNameBuildings([
+        ...classic.registry.getBuildings(),
+        ...home.registry.getZones(),
+      ]),
+    ),
+  )
+```
+
+Two buildings are one house when each account lists exactly one building under that name. Spaces around the name do not count, letter case does. `mergeSameNameBuildings` replaces them with one entry that holds the units of both accounts, then the Classic floors and areas. `sortByBuilding` orders the list by building name. `tagSameNameBuildings` only acts on a name that could not be merged, because one account holds it twice: those buildings read `Name [Classic]` and `Name [Home]`. Call it after the sort.
+
+Each zone is addressed by one value, its model and its id: `getZoneId(zone.id, zone.model)` gives `buildings_1` or `homeDevices_<id>`, and `getSubzones(zone)` what a zone holds one level down. `isHomeDeviceValue`, `isHomeBuildingValue` and `isMergedBuildingValue` tell what a value addresses, `getHomeDeviceId` and `getHomeBuildingId` give the id back. A merged house is `toMergedValue(pair)`: to resolve it, find that value among `pairSameNameBuildings(zones)`, then make one group of its two buildings with `combineAtaGroups`.
+
 ### Set frost protection, holiday mode and overheat protection
 
 Every facade reads and writes frost protection and holiday mode: Classic buildings, floors, areas and devices, Home devices and buildings.
@@ -307,6 +335,7 @@ The root, `/classic` and `/home` need Node.js. The other subpaths hold constants
 | `/enum-mappings`                                                   | records that translate values between the two APIs, such as `operationModeFromClassic` | Node.js, a browser |
 | `/protection`, `/holiday-mode`, `/error-log`, `/temperature-range` | the types and helpers of those features                                                | Node.js, a browser |
 | `/atw-state`, `/report`                                            | types                                                                                  | Node.js, a browser |
+| `/zones`                                                           | the zone list of both accounts as one: its types and pure functions                    | Node.js, a browser |
 | `/temporal`                                                        | `Temporal` and `Intl`                                                                  | Node.js, a browser |
 
 One type differs between the root and `/home`: `ErrorLogEntry` in `/home` is the shared entry, not `HomeErrorLogEntry`.

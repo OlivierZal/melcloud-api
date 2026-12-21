@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [62.4.0] - 2026-12-21
+
+### Added
+
+- **`/zones`: the zone list the two accounts make together.** A house can be listed by both MELCloud accounts, its older units on Classic and its newer ones on Home, and a host that shows both wants it once. The rule that decides it was com.melcloud's own; a second host now applies it, the MELCloud connector for Claude, and two copies would end up listing a house once here and twice there. It is the library's from now on, as pure functions a browser bundle can import (`@olivierzal/melcloud-api/zones`, also exported by the root). Which buildings are one house: `pairSameNameBuildings` pairs a name that exactly one building holds in each account, compared under `toBuildingKey` (trimmed, NFC, letter case kept). How the list reads: `mergeSameNameBuildings` puts one entry in place of a pair's two buildings, over the units of both accounts, then the Classic areas and floors (`toMergedItem` is the same house as one flat item); `sortByBuilding` orders the top level by building name, each Home building followed by its devices; `tagSameNameBuildings` marks `[Classic]` and `[Home]` on a name both accounts hold that could not merge, one account holding it twice; `getSubzones` walks one level down. How a zone is addressed: `getZoneId` joins a model and an id (`buildings_1`, `homeDevices_<id>`), `toMergedValue` gives a pair's `mergedBuildings_<classicId>_<homeId>`, and `isHomeDeviceValue`, `getHomeDeviceId`, `isHomeBuildingValue`, `getHomeBuildingId` and `isMergedBuildingValue` read a value back, by prefix and never by splitting, a Home id being free to hold underscores. The types are `TopLevelZone`, `ListedZone`, `MergedBuildingZone`, `MergedBuildingItem` and `SameNamePair`. Nothing changes for a caller that does not import them: `combineAtaGroups` and `combineSettingsTargets` still take any groups and know no name, and a host still resolves each half of a pair to its facade.
+
 ## [62.3.1] - 2026-11-23
 
 ### Changed
@@ -1153,7 +1159,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...HEAD
+[62.4.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...v62.4.0
 [62.3.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.0...v62.3.1
 [62.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.2.0...v62.3.0
 [62.2.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.1.1...v62.2.0
