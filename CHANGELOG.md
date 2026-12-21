@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [63.0.0] - 2026-12-21
+
+### Fixed
+
+- **A MELCloud Home start that gets no usable answer no longer signs in, nor announces a lost session.** At start-up the client checks its stored session with one `/context` read. When MELCloud answered that read with a `503` through every retry, with a `429`, or with a `200` that named nobody, or when the host aborted the start, the client took the session for dead. With credentials stored it signed in again, at every such start, over tokens nobody had refused; with none it called `onAuthenticationLost` and stopped refreshing. The session now stands: nothing is signed in, nothing is announced, and the next refresh reads the devices. Measured on 66 ways a client can start over a stored session: 52 are unchanged and 14 change, on which sign-ins go from 4 to none and announced losses from 7 to none.
+- **A MELCloud Home session is no longer thrown away when its renewal fails without being refused.** After a `401` the client renews its access token, and any failure of that renewal cleared the session before the sign-in that followed: a server error, a throttle, a network failure or the host's own abort ended a session whose refresh token nobody had refused, for good where no credentials were stored. Only a renewal the token endpoint refuses clears it now. Otherwise the tokens stay and a later request renews them; with credentials stored, the client still signs in again as before.
+
+### Changed
+
+- **BREAKING**: `HomeAPI.isAuthenticated()` is `true` for a session the client holds, before MELCloud Home has named its user. It read `true` only once `/context` had named who is signed in, or had answered that the account has no home; it now also reads `true` while the client holds an access token that has not expired, or a refresh token, that no answer has refused. `ClassicAPI.isAuthenticated()` has always answered that way, on its context key. `user` and `context` stay `null` until `/context` names the user: where the devices matter, read the registry or wait for `onSyncComplete`.
+- **BREAKING**: `ensureAuthenticated()` no longer lists the account before it signs in. A session that stands answers `true` at once, on either client, and a sign-in runs only where none stands. The listing it issued in between existed for a MELCloud Home session held but not yet named, which now stands.
+
 ## [62.4.1] - 2026-12-21
 
 ### Fixed
@@ -1165,7 +1177,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...HEAD
+[63.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...v63.0.0
 [62.4.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...v62.4.1
 [62.4.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...v62.4.0
 [62.3.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.0...v62.3.1

@@ -737,10 +737,8 @@ const PERSISTENCE_HOSTS = [
   { hasUnset: true, label: 'a host that deletes the cleared key' },
 ] as const
 
-// The ladder `BaseAPI.ensureAuthenticated` climbs, in the order its
-// doc insists on. Rung 2 — probe a persisted session before
-// spending a sign-in — is the one Classic cannot reach; it has its own
-// describe below, with the reason.
+// The ladder `BaseAPI.ensureAuthenticated` climbs: a session that
+// stands answers at once, and a sign-in is spent only where none does.
 const ENSURE_AUTHENTICATED_RUNGS = [
   {
     expectedCycles: 0,
@@ -1192,6 +1190,52 @@ const describeSessionLifecycleContract = (
         setSpy.mock.calls.filter(([, value]) => value === ''),
       ).toStrictEqual([])
     })
+
+    // A probe the wire answered with failures says nothing of the
+    // session, so the session stands as it was read: no sign-in over
+    // tokens nobody refused, no loss announced, and the heartbeat is
+    // what reads the registry next. `ensureAuthenticated` answers for
+    // that session without a request. MELCloud Home read a user the
+    // probe had not named as no session at all until 63.0.0: one
+    // sign-in at every such start with credentials, a loss announced
+    // and the heartbeat disarmed with none.
+    it.each([
+      { credentials: CREDENTIALS, label: 'credentials stored' },
+      { credentials: {}, label: 'no credentials stored' },
+    ])(
+      'lets a persisted session stand when the probe got no verdict on it, with $label',
+      async ({ credentials }) => {
+        const onAuthenticationLost =
+          vi.fn<NonNullable<LifecycleEvents['onAuthenticationLost']>>()
+        const { settingManager } = createSettingStore({
+          ...credentials,
+          ...driver.persistedSession(),
+        })
+        driver.stage({ login: 'accept', wire: 'unavailable' })
+
+        const booting = driver.create({
+          events: { onAuthenticationLost },
+          settingManager,
+          syncIntervalMinutes: SYNC_INTERVAL_MINUTES,
+        })
+        await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
+        const { api } = await booting
+        const probed = driver.registryCycleCount()
+        const isEnsured = await api.ensureAuthenticated()
+        const ensured = driver.registryCycleCount()
+        driver.stage({ wire: 'ok' })
+        await vi.advanceTimersByTimeAsync(SYNC_TICK_MS)
+        const ticked = driver.registryCycleCount()
+        api[Symbol.dispose]()
+
+        expect(driver.loginCount()).toBe(0)
+        expect(api.isAuthenticated()).toBe(true)
+        expect(onAuthenticationLost).not.toHaveBeenCalled()
+        expect(isEnsured).toBe(true)
+        expect(ensured - probed).toBe(0)
+        expect(ticked - ensured).toBe(1)
+      },
+    )
 
     it('signs in for real when no persisted session makes the probe worth attempting', async () => {
       const { settingManager } = createSettingStore(CREDENTIALS)
@@ -1809,48 +1853,7 @@ describeSessionLifecycleContract('ClassicAPI', classicDriver)
 
 describeSessionLifecycleContract('HomeAPI', homeDriver)
 
-// A DIALECT divergence, not a harness one — and unlike the quarantine
-// this replaces, it is decidable by reading two expressions. The middle
-// rung of `BaseAPI.ensureAuthenticated` — its `hasPersistedSession()`
-// branch — fires when the client is NOT authenticated yet still holds
-// session material worth probing. Classic cannot be in that state:
-// `ClassicAPI.isAuthenticated` and `ClassicAPI.hasPersistedSession` are
-// the SAME expression, `this.contextKey !== ''` — one cannot read false
-// while the other reads true. Home's two are independent
-// (`HomeAPI.isAuthenticated` reads `#user`/`#hasNoHome`, while
-// `HomeAPI.hasPersistedSession` reads the token pair), so a refresh
-// token that no cycle has exercised yet lands exactly there. Should
-// Classic ever split the two hooks, this clause belongs back in the
-// cross-dialect table.
-describe('sessionLifecycle — Home-only: a session no cycle has exercised', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    mockTemporalNowInstant()
-    homeDriver.reset()
-  })
-
-  afterEach(() => {
-    vi.mocked(Temporal.Now.instant).mockRestore()
-    vi.useRealTimers()
-  })
-
-  it('probes the persisted session before spending a sign-in', async () => {
-    const { settingManager } = createSettingStore()
-    homeDriver.stage({ login: 'accept', wire: 'ok' })
-    const { api } = await homeDriver.create({ settingManager })
-    // Both arrive after construction, so the boot-time restore saw
-    // neither: the ladder below is the only thing that can spend them.
-    settingManager.set('refreshToken', 'persisted-refresh')
-    seedCredentials(settingManager)
-
-    await expect(api.ensureAuthenticated()).resolves.toBe(true)
-
-    expect(homeDriver.loginCount()).toBe(0)
-    expect(homeDriver.registryCycleCount()).toBe(1)
-  })
-})
-
-// The same kind of divergence, decidable the same way: a cycle can end
+// A DIALECT divergence, decidable by reading two expressions: a cycle can end
 // unauthenticated with no sign-in attempted — hence no retry scheduled —
 // only on a dialect whose refresh predicate lets an unauthenticated
 // cycle out. `ClassicAPI.needsSessionRefresh` reads a missing context
@@ -1938,74 +1941,5 @@ describe('sessionLifecycle — Home-only: a refused session with no credentials 
     expect(api.isAuthenticated()).toBe(false)
     expect(homeDriver.loginCount()).toBe(0)
     expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
-  })
-})
-
-// One more divergence, and the door the reuse rule of the table leaves
-// open. A probe the wire answered with failures says nothing of the
-// session. `ClassicAPI.isAuthenticated` reads the key it holds, so its
-// probe is a reuse and no sign-in follows: the non-destructive clause
-// of the table runs on that leg with no sign-in at all.
-// `HomeAPI.isAuthenticated` reads the user `/context` names, and a
-// fresh client has none yet: its probe is a reuse deemed failed, and
-// `initialize()` goes on over tokens nobody refused. With credentials
-// it signs in, to be answered the same failures; with none it has
-// nothing to sign in with, and the template reads a session that died.
-// Closing it means saying that a Home session stands before the BFF has
-// named its user, which `isAuthenticated()` and the core's cycle
-// epilogue both read: a wider rule than the table's, the owner's to
-// decide, and pinned here so that the day it changes it changes on
-// purpose.
-describe('sessionLifecycle — Home-only: a probe that ends with no verdict', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    mockTemporalNowInstant()
-    homeDriver.reset()
-  })
-
-  afterEach(() => {
-    vi.mocked(Temporal.Now.instant).mockRestore()
-    vi.useRealTimers()
-  })
-
-  it('signs in once and ends unauthenticated when the wire stays unavailable', async () => {
-    const { settingManager } = createSettingStore({
-      ...CREDENTIALS,
-      ...homeDriver.persistedSession(),
-    })
-    homeDriver.stage({ login: 'accept', wire: 'unavailable' })
-
-    const booting = homeDriver.create({ settingManager })
-    // Two rounds of retries, each with its own window: the probe's,
-    // then those of the listing the sign-in enforces.
-    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
-    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
-    const { api } = await booting
-
-    expect(homeDriver.loginCount()).toBe(1)
-    // Five attempts for the probe, five for the listing the sign-in
-    // enforces.
-    expect(homeDriver.registryCycleCount()).toBe(10)
-    expect(api.isAuthenticated()).toBe(false)
-  })
-
-  it('announces a loss over tokens nobody refused when no credentials are stored', async () => {
-    const onAuthenticationLost =
-      vi.fn<NonNullable<LifecycleEvents['onAuthenticationLost']>>()
-    const persisted = homeDriver.persistedSession()
-    const { settingManager } = createSettingStore(persisted)
-    homeDriver.stage({ wire: 'unavailable' })
-
-    const booting = homeDriver.create({
-      events: { onAuthenticationLost },
-      settingManager,
-    })
-    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
-    await booting
-
-    expect(homeDriver.loginCount()).toBe(0)
-    expect(homeDriver.registryCycleCount()).toBe(5)
-    expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
-    expect(readBack(settingManager, persisted)).toStrictEqual(persisted)
   })
 })

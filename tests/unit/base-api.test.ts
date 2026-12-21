@@ -266,55 +266,26 @@ describe('baseAPI wiring over the core session template', () => {
 })
 
 describe('ensureAuthenticated', () => {
-  it('returns true from local state alone without a restore probe', async () => {
+  // A session that stands is the dialect's own reading, which both
+  // answer on the session they hold: nothing is left to probe, so the
+  // ladder has two rungs and neither issues a registry sync of its own.
+  it('answers a session that stands from local state alone', async () => {
     const api = new TestAPI()
     api.isAuthenticatedMock.mockReturnValue(true)
 
     await expect(api.ensureAuthenticated()).resolves.toBe(true)
 
-    expect(api.hasPersistedSessionMock).not.toHaveBeenCalled()
-  })
-
-  it('probes with a registry sync, never a destructive re-login', async () => {
-    const api = new TestAPI()
-    api.isAuthenticatedMock.mockReturnValueOnce(false).mockReturnValue(true)
-    api.hasPersistedSessionMock.mockReturnValue(true)
-
-    await expect(api.ensureAuthenticated()).resolves.toBe(true)
-
-    // The decisive assertion: a full sign-in spends a real login
-    // attempt and replaces the persisted session, so a session that is
-    // merely unexercised must be restored by the sync alone.
-    expect(api.syncRegistryMock).toHaveBeenCalledTimes(1)
+    expect(api.syncRegistryMock).not.toHaveBeenCalled()
     expect(api.doAuthenticateMock).not.toHaveBeenCalled()
-    expect(api.clearPersistedSessionMock).not.toHaveBeenCalled()
   })
 
-  it('tolerates a throwing probe and falls back to the restore', async () => {
+  it('probes nothing where no session stands, and stays false when the restore cannot help', async () => {
     const api = new TestAPI()
     api.isAuthenticatedMock.mockReturnValue(false)
     api.hasPersistedSessionMock.mockReturnValue(true)
-    api.syncRegistryMock.mockRejectedValue(new Error('offline'))
-
-    await expect(api.ensureAuthenticated()).resolves.toBe(false)
-
-    expect(api.syncRegistryMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('skips the probe when nothing is persisted', async () => {
-    const api = new TestAPI()
-    api.isAuthenticatedMock.mockReturnValue(false)
-    api.hasPersistedSessionMock.mockReturnValue(false)
 
     await expect(api.ensureAuthenticated()).resolves.toBe(false)
 
     expect(api.syncRegistryMock).not.toHaveBeenCalled()
-  })
-
-  it('stays false when the restore probe cannot help', async () => {
-    const api = new TestAPI()
-    api.isAuthenticatedMock.mockReturnValue(false)
-
-    await expect(api.ensureAuthenticated()).resolves.toBe(false)
   })
 })

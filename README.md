@@ -133,7 +133,7 @@ if (device !== undefined) {
 
 `api.authenticate({ username, password })` signs in after `create()`, and throws when it fails: `AuthenticationError` when MELCloud refuses the credentials, `AuthenticationThrottledError` (a subclass of it, to test first) when it is blocking sign-ins for a while, `RegistrySyncError` when the sign-in went through but the devices could not be read, and the network or HTTP failure itself otherwise. `api.logOut()` forgets the session, the credentials and the devices.
 
-To keep the session across restarts, pass a `settingManager`: a string store with `get`, `set` and an optional `unset`. The next `create()` restores the session from it, and needs no credentials. Without a store, everything stays in memory.
+To keep the session across restarts, pass a `settingManager`: a string store with `get`, `set` and an optional `unset`. The next `create()` restores the session from it, and needs no credentials. A restored session stands until MELCloud refuses it: `isAuthenticated()` is `true` for it even when MELCloud could not be reached at start, and the devices then arrive with the next refresh (`events.onSyncComplete`). Without a store, everything stays in memory.
 
 ```ts title="setting-manager"
 import { HomeAPI } from '@olivierzal/melcloud-api'

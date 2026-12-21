@@ -270,6 +270,33 @@ describe('melcloud home API', () => {
       transport: mockHttpClient,
     })
 
+  // A session restored from its store and named by its first read, then
+  // one request answered `401`: what a renewal has to recover from.
+  const openRenewableSession = async (
+    config: HomeAPIConfig = {},
+  ): Promise<{
+    api: Awaited<ReturnType<typeof melCloudHomeApi.create>>
+    settingManager: ReturnType<typeof createSettingStore>['settingManager']
+    onAuthenticationLost: () => void
+  }> => {
+    const onAuthenticationLost = vi.fn<() => void>()
+    const { settingManager } = createSettingStore({
+      accessToken: 'persisted-token',
+      expiry: Temporal.Now.instant().add({ hours: 1 }).toString(),
+      refreshToken: 'persisted-refresh',
+    })
+    mockRequest.mockResolvedValueOnce(mockHttpResponse(mockContext, {}, 200))
+    const api = await melCloudHomeApi.create({
+      baseURL: BASE_URL,
+      events: { onAuthenticationLost },
+      settingManager,
+      transport: mockHttpClient,
+      ...config,
+    })
+    mockRequest.mockRejectedValueOnce(httpUnauthorized())
+    return { api, onAuthenticationLost, settingManager }
+  }
+
   describe('instance creation', () => {
     it('should authenticate and return user on success', async () => {
       setupSuccessfulLogin()
@@ -1600,6 +1627,112 @@ describe('melcloud home API', () => {
       expect(buildings).toStrictEqual([homeContextBuilding])
     })
 
+    // A renewal that fails says something of the grant only when the
+    // token endpoint REFUSED it. A server error, a throttle, a transport
+    // failure and the host's own abort say nothing: the session stays as
+    // it was, for the next request to renew. Until 63.0.0 any failed
+    // renewal after a 401 cleared the session, and with no credentials
+    // behind it that was a session lost for good over a grant nobody
+    // had refused.
+    describe('a renewal that fails after a 401', () => {
+      it.each([
+        {
+          what: 'a server error',
+          stage: (): void => {
+            mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
+          },
+        },
+        {
+          what: 'a throttle',
+          stage: (): void => {
+            mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 429))
+          },
+        },
+        {
+          what: 'a transport failure',
+          stage: (): void => {
+            mockFetch.mockRejectedValueOnce(new TypeError('fetch failed'))
+          },
+        },
+      ])(
+        'should keep the session when the renewal meets $what',
+        async ({ stage }) => {
+          const { api, onAuthenticationLost, settingManager } =
+            await openRenewableSession()
+          stage()
+
+          await expect(api.fetch()).resolves.toStrictEqual([])
+
+          expect(api.isAuthenticated()).toBe(true)
+          expect(settingManager.get('refreshToken')).toBe('persisted-refresh')
+          expect(settingManager.get('accessToken')).toBe('persisted-token')
+          expect(onAuthenticationLost).not.toHaveBeenCalled()
+        },
+      )
+
+      it('should keep the session when the host gives up during the renewal', async () => {
+        const controller = new AbortController()
+        const { api, onAuthenticationLost, settingManager } =
+          await openRenewableSession({ abortSignal: controller.signal })
+        mockFetch.mockImplementationOnce(async () => {
+          controller.abort(new Error('the host gave up'))
+          await Promise.resolve()
+          throw new Error('the host gave up')
+        })
+
+        await expect(api.fetch()).resolves.toStrictEqual([])
+
+        expect(settingManager.get('refreshToken')).toBe('persisted-refresh')
+        expect(onAuthenticationLost).not.toHaveBeenCalled()
+      })
+
+      it('should end the session when the renewal is refused', async () => {
+        const { api, onAuthenticationLost, settingManager } =
+          await openRenewableSession()
+        mockFetch.mockResolvedValueOnce(
+          mockFetchResponse({ error: 'invalid_grant' }, {}, 400),
+        )
+
+        await expect(api.fetch()).resolves.toStrictEqual([])
+
+        expect(api.isAuthenticated()).toBe(false)
+        expect(settingManager.get('refreshToken')).toBe('')
+        expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
+      })
+
+      it('should renew at a later request, with the grant it kept', async () => {
+        vi.useFakeTimers()
+        mockTemporalNowInstant()
+        try {
+          const { api, settingManager } = await openRenewableSession()
+          mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
+          await api.fetch()
+          // One recovery a second is all a client attempts.
+          vi.advanceTimersByTime(MS_PER_SECOND)
+          mockRequest.mockRejectedValueOnce(httpUnauthorized())
+          mockFetch.mockResolvedValueOnce(
+            mockFetchResponse({
+              ...homeTokenResponse,
+              access_token: 'renewed-later',
+            }),
+          )
+          mockRequest.mockResolvedValueOnce(
+            mockHttpResponse(mockContext, {}, 200),
+          )
+
+          await expect(api.fetch()).resolves.toStrictEqual([
+            homeContextBuilding,
+          ])
+
+          expect(settingManager.get('accessToken')).toBe('renewed-later')
+          expect(countTokenCalls()).toBe(2)
+        } finally {
+          vi.mocked(Temporal.Now.instant).mockRestore()
+          vi.useRealTimers()
+        }
+      })
+    })
+
     it('should not retry when the retry budget is already consumed', async () => {
       setupSuccessfulLogin()
       const api = await createApi()
@@ -2286,6 +2419,9 @@ describe('melcloud home API', () => {
         refreshToken: 'dead-refresh',
       })
       mockRequest.mockRejectedValueOnce(httpUnauthorized())
+      mockFetch.mockResolvedValueOnce(
+        mockFetchResponse({ error: 'invalid_grant' }, {}, 400),
+      )
 
       const api = await createFromPersistedStore(settingManager)
 
@@ -2313,7 +2449,8 @@ describe('melcloud home API', () => {
 
       const api = await createFromPersistedStore(settingManager)
 
-      expect(api.isAuthenticated()).toBe(false)
+      // The session it kept is the one that stands: nobody refused it.
+      expect(api.isAuthenticated()).toBe(true)
       expect(setSpy).not.toHaveBeenCalledWith('accessToken', '')
       expect(setSpy).not.toHaveBeenCalledWith('refreshToken', '')
       expect(setSpy).not.toHaveBeenCalledWith('expiry', '')
@@ -2331,16 +2468,61 @@ describe('melcloud home API', () => {
       mockRequest.mockRejectedValueOnce(new Error('network down'))
       const api = await createFromPersistedStore(settingManager)
 
-      expect(api.isAuthenticated()).toBe(false)
+      expect(api.user).toBeNull()
+      expect(api.registry.getDevices()).toHaveLength(0)
 
       mockRequest.mockResolvedValueOnce(mockHttpResponse(mockContext, {}, 200))
       await api.fetch()
 
-      expect(api.isAuthenticated()).toBe(true)
+      expect(api.user).not.toBeNull()
+      expect(api.registry.getDevices().length).toBeGreaterThan(0)
       // Recovery reused the preserved token — nothing was re-minted,
       // which pins that the boot failure left the session untouched.
       expect(settingManager.get('accessToken')).toBe('persisted-token')
     })
+
+    // What `/context` answered for stands until an answer refuses it,
+    // the clock included. An access token past its expiry with no
+    // refresh token behind it is no session to probe at a start; on a
+    // running client it is still the session MELCloud last accepted,
+    // and what ends it is the `401` of the next request, announced.
+    it.each([
+      {
+        what: 'named its user',
+        stage: (): void => {
+          mockRequest.mockResolvedValueOnce(
+            mockHttpResponse(mockContext, {}, 200),
+          )
+        },
+      },
+      {
+        what: 'answered that the account has no home',
+        stage: (): void => {
+          mockRequest.mockRejectedValueOnce(httpNotFound())
+        },
+      },
+    ])(
+      'stays signed in past the expiry of its access token, where /context $what',
+      async ({ stage }) => {
+        vi.useFakeTimers()
+        mockTemporalNowInstant()
+        try {
+          const { settingManager } = createSettingStore({
+            accessToken: 'persisted-token',
+            expiry: Temporal.Now.instant().add({ hours: 1 }).toString(),
+          })
+          stage()
+          const api = await createFromPersistedStore(settingManager)
+
+          vi.advanceTimersByTime(3601 * MS_PER_SECOND)
+
+          expect(api.isAuthenticated()).toBe(true)
+        } finally {
+          vi.mocked(Temporal.Now.instant).mockRestore()
+          vi.useRealTimers()
+        }
+      },
+    )
 
     it('should skip getUser when expiry is empty and no tokens', async () => {
       const { settingManager } = createSettingStore({
@@ -2939,7 +3121,7 @@ describe('melcloud home API', () => {
       expect(onAuthenticationLost).not.toHaveBeenCalled()
     })
 
-    it('does not authenticate when the identity slice is missing', async () => {
+    it('names nobody when the identity slice is missing, over a session that stands', async () => {
       const futureExpiry = Temporal.Now.instant().add({ hours: 1 }).toString()
       const { setSpy, settingManager } = createSettingStore({
         accessToken: 'persisted-token',
@@ -2952,7 +3134,8 @@ describe('melcloud home API', () => {
 
       const api = await createFromPersistedStore(settingManager)
 
-      expect(api.isAuthenticated()).toBe(false)
+      expect(api.user).toBeNull()
+      expect(api.isAuthenticated()).toBe(true)
       // Not a 401 — the persisted session must survive for later syncs.
       expect(setSpy).not.toHaveBeenCalledWith('accessToken', '')
     })
@@ -3226,6 +3409,17 @@ describe('melcloud home API', () => {
           mockFetch.mockRejectedValueOnce(refreshFailed)
         },
       },
+      // A failure that says nothing of the grant falls back the same
+      // way: the session it leaves standing is about to expire.
+      {
+        logged: [
+          'Refresh token exchange failed: HttpError: Request to https://auth.melcloudhome.com/connect/token failed with status 503',
+        ],
+        what: 'a server error as one line too',
+        stage: (): void => {
+          mockFetch.mockResolvedValueOnce(mockFetchResponse({}, {}, 503))
+        },
+      },
     ])(
       'should fall back to full OIDC when token refresh fails, logging $what',
       async ({ logged, stage }) => {
@@ -3249,6 +3443,9 @@ describe('melcloud home API', () => {
 
           expect(buildings).toStrictEqual([homeContextBuilding])
           expect(logger.error).toHaveBeenCalledWith('[Home]', ...logged)
+          // The first sign-in, the renewal that failed, the sign-in
+          // that took its place.
+          expect(countTokenCalls()).toBe(3)
         } finally {
           vi.mocked(Temporal.Now.instant).mockRestore()
           vi.useRealTimers()
