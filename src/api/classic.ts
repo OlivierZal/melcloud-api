@@ -241,9 +241,12 @@ export class ClassicAPI extends BaseAPI implements ClassicAPIAdapter {
    * Create and initialize a MELCloud Classic API instance.
    *
    * Delegates post-construction setup to {@link BaseAPI.initialize}
-   * so the #1281-class invariant is enforced uniformly: on return,
-   * either the registry is populated or the instance is in a
-   * documented empty state (no credentials, no persisted session).
+   * so the #1281-class invariant is enforced uniformly: no path that
+   * ends signed in skips the listing. On return the registry is
+   * populated, or the instance is in an empty state the log explains:
+   * no credentials and no persisted session, a sign-in that failed,
+   * or a listing that could not be read over a session that stands,
+   * which the next sync reads again.
    * @param config - Optional configuration for the Classic API client.
    * @returns The initialized ClassicAPI instance.
    */

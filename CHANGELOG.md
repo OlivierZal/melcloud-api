@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [62.4.1] - 2026-12-21
+
+### Fixed
+
+- **A MELCloud Home session the server has just answered for is no longer signed in again when its buildings cannot be read.** At start-up the client checks its stored session with one `/context` read. When that read named the account but its buildings could not be parsed, even leniently, the client took the session for unusable and ran a full sign-in. That sign-in bought a second read of the listing and nothing else. It cost one sign-in at every start while the payload lasts, two when the stored tokens had been refused as well, on a sign-in MELCloud throttles: a host that builds a client per request paid it at every request. For a host that stores no credentials it cost an `onAuthenticationLost` over a session that was alive; where the stored password had changed, the sign-in was refused, with the same event and a fifteen-minute pause. The stored session is now kept, as MELCloud Classic has always kept its own: the client reads authenticated over an empty registry, the failed listing is logged, and the next sync reads it again. One difference to know: a listing that could not be read once and could right after was read a second time before `create()` returned, and is now read at the next sync.
+
 ## [62.4.0] - 2026-12-21
 
 ### Added
@@ -1159,7 +1165,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...HEAD
+[62.4.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...v62.4.1
 [62.4.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...v62.4.0
 [62.3.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.0...v62.3.1
 [62.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.2.0...v62.3.0
