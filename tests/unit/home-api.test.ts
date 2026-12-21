@@ -2878,10 +2878,11 @@ describe('melcloud home API', () => {
 
     // Identity-only success: the user parses but even the salvage
     // schema fails (building envelope drift). Authentication holds —
-    // that is the core invariant — while the reuse probe reports
-    // `false` (its `true` promises a verified registry) and the
-    // session material stays untouched for the next sync to retry.
-    it('stays authenticated without completing reuse when salvage fails', async () => {
+    // that is the core invariant — and so does the reuse: the tokens
+    // were accepted, which is all the probe asks (the contract kernel
+    // counts the sign-ins: none). The registry is empty and the
+    // session material stays untouched, for the next sync to retry.
+    it('stays authenticated over an empty registry when salvage fails', async () => {
       const futureExpiry = Temporal.Now.instant().add({ hours: 1 }).toString()
       const { setSpy, settingManager } = createSettingStore({
         accessToken: 'persisted-token',

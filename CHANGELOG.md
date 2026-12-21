@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [62.4.1] - 2026-12-21
+
+### Fixed
+
+- **A MELCloud Home session the server has just accepted is no longer signed in again when its buildings cannot be read.** At start-up the client checks its stored session with one `/context` read. When that read named the account but its buildings could not be parsed, even leniently, the client took the session for unusable and ran a full sign-in, which MELCloud answers with the same payload. The cost was one sign-in at every start while the payload lasts, on a sign-in MELCloud throttles (a host that builds a client per request paid it at every request), and, for a host that stores no credentials, an `onAuthenticationLost` over a session that was alive. The stored session is now kept, as MELCloud Classic has always kept its own: the client reads authenticated over an empty registry, the failed listing is logged, and the next sync reads it again.
+
 ## [62.4.0] - 2026-12-21
 
 ### Added
@@ -1159,7 +1165,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...HEAD
+[62.4.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...v62.4.1
 [62.4.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...v62.4.0
 [62.3.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.0...v62.3.1
 [62.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.2.0...v62.3.0

@@ -794,17 +794,21 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
    * The base probe's `syncRegistry()` runs `fetch()`, which hits
    * `/context` once and hydrates `context`/`user` AND the device
    * registry in a single request; an expired token triggers the
-   * pipeline's 401-retry + refresh-token flow along the way. Success
-   * requires a parsed context on top of the identity: a `true` reuse
-   * promises a verified registry, so an identity-only round-trip
-   * (the salvage parse failed) must fall through to the full-auth
-   * path instead of claiming the reuse completed. An account with no
-   * home reuses too: its session is valid, there is simply nothing to
-   * verify against.
-   * @returns `true` when persisted tokens verified against the BFF.
+   * pipeline's 401-retry + refresh-token flow along the way. The
+   * verdict is the SESSION's, as on Classic: an identity read from
+   * `/context` is the BFF accepting the persisted tokens, and so is
+   * its `404` for an account with no home. What the probe could read
+   * of the registry decides nothing. A full sign-in over tokens the
+   * BFF has just accepted is answered the same payload, so it buys
+   * nothing: it spends a round-trip the upstream throttles, at every
+   * boot of a host whose client lives one request, and with no stored
+   * credentials it announced as lost a session that was alive. A
+   * registry the probe could not read (even the salvage parse failed)
+   * is the next sync's to heal.
+   * @returns `true` when the BFF accepted the persisted tokens.
    */
   protected override reuseSucceeded(): boolean {
-    return this.#hasNoHome || (this.isAuthenticated() && this.context !== null)
+    return this.isAuthenticated()
   }
 
   // The registry refresh both entry points share. It carries the sync

@@ -1127,6 +1127,44 @@ const describeSessionLifecycleContract = (
       expect(deviceCount()).toBeGreaterThan(0)
     })
 
+    // The probe asks whether the SESSION stands, and the server answers
+    // that before the registry is read: a 200 the session survives and
+    // the registry does not is a reuse all the same. A sign-in spent
+    // there is answered the same registry, and a host whose client
+    // lives one call spends one at every call, on an upstream that
+    // throttles them.
+    it('reuses a persisted session the server accepted, without a sign-in, when its registry cannot be read', async () => {
+      const { settingManager } = createSettingStore({
+        ...CREDENTIALS,
+        ...driver.persistedSession(),
+      })
+      driver.stage({ login: 'accept', wire: 'drifted-registry' })
+      const { api, deviceCount } = await driver.create({ settingManager })
+
+      expect(api.isAuthenticated()).toBe(true)
+      expect(driver.loginCount()).toBe(0)
+      expect(driver.registryCycleCount()).toBe(1)
+      expect(deviceCount()).toBe(0)
+    })
+
+    // With no credentials behind it, a probe judged failed is a
+    // DEFINITIVE loss, nothing automatic being left to end it, and is
+    // announced as one: the host would be told to sign in again over a
+    // session the server had just accepted.
+    it('announces no loss over a persisted session the server accepted, whatever its registry', async () => {
+      const onAuthenticationLost =
+        vi.fn<NonNullable<LifecycleEvents['onAuthenticationLost']>>()
+      const { settingManager } = createSettingStore(driver.persistedSession())
+      driver.stage({ wire: 'drifted-registry' })
+      const { api } = await driver.create({
+        events: { onAuthenticationLost },
+        settingManager,
+      })
+
+      expect(api.isAuthenticated()).toBe(true)
+      expect(onAuthenticationLost).not.toHaveBeenCalled()
+    })
+
     // The probe is BEST-EFFORT by contract — `tryReuseSession` runs
     // `syncRegistry`, never `enforceRegistrySync`. Nothing else pins
     // that choice, yet `initialize()` has no try/catch and
