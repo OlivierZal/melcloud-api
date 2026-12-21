@@ -738,40 +738,75 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   a stale session is what looped a real user's app for hours: reuse
   deemed failed → full sign-in → rejected at Cognito → 15-minute
   backoff → repeat (observed 2026-08-21).
-- A reuse is judged on the SESSION, on both dialects (62.4.1). The
-  boot-time probe (`tryReuseSession`) lists the account once and asks
-  `reuseSucceeded()` whether a sign-in is still owed. Classic has
-  always answered on the credential: a context key is held. Home
-  answered on the registry too (`context !== null`), which the July
-  2026 hoisting of the probe carried over from what Home's own probe
-  did before it. A `/context` whose identity read and whose buildings
-  did not (even the salvage parse refused them) was therefore a reuse
-  deemed failed, and `initialize()` went on to a full sign-in over
-  tokens the BFF had just accepted. That sign-in is answered the same
-  payload, so it could repair nothing, and it cost two things, both
-  seen red on the Home leg of the kernel before the fix. One sign-in
-  at EVERY boot while the payload lasts: once for a Homey app, at
-  every request for a host whose client lives one request, which is
-  how the MELCloud connector for Claude (`melcloud-mcp`) met it, on an
-  upstream that throttles sign-ins. And, with no credentials stored,
-  `onAuthenticationLost` announced over a session that was alive: a
-  probe deemed failed with nothing to sign in with reads as a
-  definitive loss. It is the no-home loop above by another door, a
-  reuse deemed failed over a session the server accepted. Home now
-  answers as Classic does, `isAuthenticated()`, which a fresh client
-  reads `true` only once `/context` has named who is signed in or
-  answered its `404`. A registry the probe could not read is the next
-  sync's to heal, and the cycle's own line says so in the log.
-  NOT changed, and measured the same day: a probe that ends with NO
-  verdict, the BFF answering `503` through every retry. Classic stays
-  signed in on its key and spends no sign-in. Home holds no identity
-  yet, so it reads unauthenticated and `initialize()` signs in: one
-  sign-in and ten `/context` attempts on the kernel's staging, the
-  client still unauthenticated when the outage outlasts them. Sparing
-  that sign-in means saying that a Home session nobody refused stands
-  before the BFF has named its user, which is what `isAuthenticated()`
+- A reuse is judged on what the SERVER said of the session, never on
+  the registry (62.4.1). The boot-time probe (`tryReuseSession`) lists
+  the account once and asks `reuseSucceeded()` whether a sign-in is
+  still owed. Classic has always answered on the credential: a context
+  key is held. Home answered on the registry too (`context !== null`),
+  which the July 2026 hoisting of the probe carried over from what
+  Home's own probe did before it. A `/context` whose identity read and
+  whose buildings did not (even the salvage parse refused them) was
+  therefore a reuse deemed failed, and `initialize()` went on to a
+  full sign-in over tokens the BFF had just accepted. That sign-in
+  bought ONE thing, a second read of the listing (the one every
+  sign-in enforces), which the next sync gives without it; against a
+  payload that stays unreadable it bought nothing. What it cost, the
+  first two seen red on the Home leg of the kernel before the fix, the
+  third in an independent reading's matrix of thirty-three starts,
+  re-run the same day:
+  - one sign-in at EVERY start while the payload lasts, two when the
+    stored tokens were refused as well: once for a Homey app, at every
+    request for a host whose client lives one request, which is how
+    the MELCloud connector for Claude (`melcloud-mcp`) met it, on an
+    upstream that throttles sign-ins;
+  - with no credentials stored, `onAuthenticationLost` over a session
+    that was alive (a probe deemed failed with nothing to sign in with
+    reads as a definitive loss), taken back by
+    `onAuthenticationRestored` at the next sync;
+  - where the stored password had changed, that sign-in was REFUSED: a
+    loss announced and a fifteen-minute pause over a session that was
+    alive, two hours where MELCloud throttled it.
+
+  It is the no-home loop above by another door, a reuse deemed failed
+  over a session the server accepted. Home now answers
+  `isAuthenticated()`, which a fresh client reads `true` only once
+  `/context` has named who is signed in or answered its `404`. The
+  verdict is exactly that, and NOT "the stored tokens were accepted":
+  tokens the BFF refuses are replaced by the probe's own recovery
+  before the verdict is read, and a `200` that names nobody is no
+  reuse (below). A registry the probe could not read is the next
+  sync's to heal, and the cycle's own line says so in the log. One
+  thing went with the sign-in: a listing unreadable ONCE and readable
+  right after was read again before `create()` returned. It now waits
+  for the next sync, and a host whose client lives one request has
+  none: that request is answered with no unit, the next one is served.
+  NOT measured: that the real BFF answers a fresh session the payload
+  it answers the stored one. It is the account's listing either way,
+  and the stand-ins say so by construction; if it ever depended on the
+  token, a client would stay on an empty registry until a sign-out and
+  a sign-in.
+  NOT changed, measured the same day, and one family: a probe that
+  ends WITHOUT a verdict leaves a fresh Home client with no user, so
+  its reuse is deemed failed. Classic stays signed in on its key in
+  each case and spends no sign-in.
+  - `/context` answering `503` through every retry: one sign-in and
+    ten `/context` reads, the client still unauthenticated when the
+    outage outlasts them (the kernel's Home-only clause holds those
+    numbers). A `429` costs one sign-in too.
+  - a `200` whose identity cannot be read: one sign-in at every start,
+    and still unauthenticated after it, the identity being what
+    `isAuthenticated()` reads.
+  - a start aborted during the probe: no sign-in request leaves, and
+    the core's one-minute sign-in pause is stored for one never made.
+  - with no credentials stored, each of these announces a loss and
+    leaves the periodic sync disarmed, over tokens nobody refused
+    (five reads and no sign-in for the `503`, held by the same block).
+
+  Closing that family means saying that a Home session nobody refused
+  stands before the BFF has named its user, which `isAuthenticated()`
   and the core's cycle epilogue both read: a wider rule than this one,
   and the owner's to decide.
+
 - Secrets never travel inside a thrown error. `HttpError` redacts its
   whole snapshot at construction — request headers, BODY and query
   parameters, plus the response headers — because that object reaches

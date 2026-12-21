@@ -359,9 +359,12 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
    *
    * Delegates post-construction setup to {@link BaseAPI.initialize}
    * so the #1281-class invariant is enforced uniformly: the reuse
-   * path, the fresh-auth path, and the "no credentials" path all go
-   * through the same template and cannot leave the registry empty
-   * while claiming success.
+   * path and the fresh-auth path go through one template and neither
+   * can skip the listing (the "no credentials" path has nothing to
+   * list). It does not promise that the listing was READ: over a
+   * session the server accepts, a listing that failed leaves the
+   * instance signed in over an empty registry, the failure is logged,
+   * and the next sync reads it again.
    * @param config - Optional configuration.
    * @returns The initialized HomeAPI instance.
    */
@@ -795,17 +798,19 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
    * `/context` once and hydrates `context`/`user` AND the device
    * registry in a single request; an expired token triggers the
    * pipeline's 401-retry + refresh-token flow along the way. The
-   * verdict is the SESSION's, as on Classic: an identity read from
-   * `/context` is the BFF accepting the persisted tokens, and so is
-   * its `404` for an account with no home. What the probe could read
-   * of the registry decides nothing. A full sign-in over tokens the
-   * BFF has just accepted is answered the same payload, so it buys
-   * nothing: it spends a round-trip the upstream throttles, at every
-   * boot of a host whose client lives one request, and with no stored
-   * credentials it announced as lost a session that was alive. A
-   * registry the probe could not read (even the salvage parse failed)
-   * is the next sync's to heal.
-   * @returns `true` when the BFF accepted the persisted tokens.
+   * verdict reads ONE thing: whether `/context` named who is signed
+   * in, or answered the `404` of an account with no home. Either is
+   * the BFF answering for a session it accepts, the persisted one or
+   * the one the probe's own recovery put in its place. What the probe
+   * could read of the registry decides nothing: a full sign-in over
+   * such a session buys a second read of the listing and no more,
+   * which the next sync gives without one. It cost a sign-in the
+   * upstream throttles, at every start of a host whose client lives
+   * one request, and with no stored credentials it announced as lost
+   * a session that was alive. A registry the probe could not read
+   * (even the salvage parse failed) is the next sync's to heal.
+   * @returns `true` once `/context` has named the user or answered
+   * its `404`.
    */
   protected override reuseSucceeded(): boolean {
     return this.isAuthenticated()

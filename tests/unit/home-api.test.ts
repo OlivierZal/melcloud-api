@@ -166,6 +166,26 @@ const httpUnauthorized = (url = '/context'): HttpError =>
 const httpNotFound = (url = '/context'): HttpError =>
   createHttpError({ message: 'Not Found', status: 404, url })
 
+// A `/context` that names the user and whose building envelope the
+// salvage schema refuses too: `timezone` is missing, and the envelope
+// stays strict on purpose.
+const unreadableContext = (): HttpResponse =>
+  mockHttpResponse(
+    {
+      ...mockContext,
+      guestBuildings: [
+        {
+          airToAirUnits: [],
+          airToWaterUnits: [],
+          id: 'building-1',
+          name: 'Home',
+        },
+      ],
+    },
+    {},
+    200,
+  )
+
 const NO_HOME_LOG =
   'This account has no MELCloud Home home: signed in, nothing to sync'
 
@@ -2877,44 +2897,46 @@ describe('melcloud home API', () => {
     })
 
     // Identity-only success: the user parses but even the salvage
-    // schema fails (building envelope drift). Authentication holds —
-    // that is the core invariant — and so does the reuse: the tokens
-    // were accepted, which is all the probe asks (the contract kernel
-    // counts the sign-ins: none). The registry is empty and the
-    // session material stays untouched, for the next sync to retry.
-    it('stays authenticated over an empty registry when salvage fails', async () => {
-      const futureExpiry = Temporal.Now.instant().add({ hours: 1 }).toString()
-      const { setSpy, settingManager } = createSettingStore({
-        accessToken: 'persisted-token',
-        expiry: futureExpiry,
-        refreshToken: 'persisted-refresh',
-      })
-      mockRequest.mockResolvedValue(
-        mockHttpResponse(
-          {
-            ...mockContext,
-            guestBuildings: [
-              {
-                airToAirUnits: [],
-                airToWaterUnits: [],
-                id: 'building-1',
-                name: 'Home',
-                // `timezone` missing — the building envelope stays
-                // strict on purpose, so the salvage parse fails too.
-              },
-            ],
-          },
-          {},
-          200,
-        ),
-      )
+    // schema fails. Authentication holds — that is the core invariant —
+    // and so does the reuse: `/context` named the user, which is all
+    // the probe asks. The session is the one a real sign-in leaves,
+    // refresh token included (the kernel's twin clauses stage one
+    // without): no sign-in hop leaves, the registry is empty, and the
+    // session material stays untouched for the next sync to retry.
+    it('stays authenticated over an empty registry when salvage fails, without a sign-in', async () => {
+      const { setSpy, settingManager } = persistedSessionStore()
+      mockRequest.mockResolvedValue(unreadableContext())
 
       const api = await createFromPersistedStore(settingManager)
 
       expect(api.isAuthenticated()).toBe(true)
       expect(api.context).toBeNull()
       expect(api.registry.getDevices()).toHaveLength(0)
+      expect(mockFetch).not.toHaveBeenCalled()
       expect(setSpy).not.toHaveBeenCalledWith('accessToken', '')
+    })
+
+    // The same start with no credentials stored: a reuse deemed failed
+    // has nothing to sign in with there, and reads as a session that
+    // died.
+    it('announces no loss when salvage fails over a session with no credentials behind it', async () => {
+      const onAuthenticationLost = vi.fn<() => void>()
+      const { settingManager } = createSettingStore({
+        accessToken: 'persisted-token',
+        expiry: Temporal.Now.instant().add({ hours: 1 }).toString(),
+        refreshToken: 'persisted-refresh',
+      })
+      mockRequest.mockResolvedValue(unreadableContext())
+
+      const api = await melCloudHomeApi.create({
+        baseURL: BASE_URL,
+        events: { onAuthenticationLost },
+        settingManager,
+        transport: mockHttpClient,
+      })
+
+      expect(api.isAuthenticated()).toBe(true)
+      expect(onAuthenticationLost).not.toHaveBeenCalled()
     })
 
     it('does not authenticate when the identity slice is missing', async () => {

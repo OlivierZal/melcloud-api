@@ -1130,9 +1130,12 @@ const describeSessionLifecycleContract = (
     // The probe asks whether the SESSION stands, and the server answers
     // that before the registry is read: a 200 the session survives and
     // the registry does not is a reuse all the same. A sign-in spent
-    // there is answered the same registry, and a host whose client
-    // lives one call spends one at every call, on an upstream that
-    // throttles them.
+    // there buys a second read of that registry and no more, and a host
+    // whose client lives one call spends one at every call, on an
+    // upstream that throttles them. The session staged holds no refresh
+    // token, the shape this table shares between its legs:
+    // `home-api.test.ts` holds the same two verdicts over the session a
+    // real Home sign-in leaves.
     it('reuses a persisted session the server accepted, without a sign-in, when its registry cannot be read', async () => {
       const { settingManager } = createSettingStore({
         ...CREDENTIALS,
@@ -1935,5 +1938,71 @@ describe('sessionLifecycle — Home-only: a refused session with no credentials 
     expect(api.isAuthenticated()).toBe(false)
     expect(homeDriver.loginCount()).toBe(0)
     expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
+  })
+})
+
+// One more divergence, and the door the reuse rule of the table leaves
+// open. A probe the wire answered with failures says nothing of the
+// session. `ClassicAPI.isAuthenticated` reads the key it holds, so its
+// probe is a reuse and no sign-in follows: the non-destructive clause
+// of the table runs on that leg with no sign-in at all.
+// `HomeAPI.isAuthenticated` reads the user `/context` names, and a
+// fresh client has none yet: its probe is a reuse deemed failed, and
+// `initialize()` goes on over tokens nobody refused. With credentials
+// it signs in, to be answered the same failures; with none it has
+// nothing to sign in with, and the template reads a session that died.
+// Closing it means saying that a Home session stands before the BFF has
+// named its user, which `isAuthenticated()` and the core's cycle
+// epilogue both read: a wider rule than the table's, the owner's to
+// decide, and pinned here so that the day it changes it changes on
+// purpose.
+describe('sessionLifecycle — Home-only: a probe that ends with no verdict', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockTemporalNowInstant()
+    homeDriver.reset()
+  })
+
+  afterEach(() => {
+    vi.mocked(Temporal.Now.instant).mockRestore()
+    vi.useRealTimers()
+  })
+
+  it('signs in once and ends unauthenticated when the wire stays unavailable', async () => {
+    const { settingManager } = createSettingStore({
+      ...CREDENTIALS,
+      ...homeDriver.persistedSession(),
+    })
+    homeDriver.stage({ login: 'accept', wire: 'unavailable' })
+
+    const booting = homeDriver.create({ settingManager })
+    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
+    const { api } = await booting
+
+    expect(homeDriver.loginCount()).toBe(1)
+    // Five attempts for the probe, five for the listing the sign-in
+    // enforces.
+    expect(homeDriver.registryCycleCount()).toBe(10)
+    expect(api.isAuthenticated()).toBe(false)
+  })
+
+  it('announces a loss over tokens nobody refused when no credentials are stored', async () => {
+    const onAuthenticationLost =
+      vi.fn<NonNullable<LifecycleEvents['onAuthenticationLost']>>()
+    const persisted = homeDriver.persistedSession()
+    const { settingManager } = createSettingStore(persisted)
+    homeDriver.stage({ wire: 'unavailable' })
+
+    const booting = homeDriver.create({
+      events: { onAuthenticationLost },
+      settingManager,
+    })
+    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_WINDOW_MS)
+    await booting
+
+    expect(homeDriver.loginCount()).toBe(0)
+    expect(homeDriver.registryCycleCount()).toBe(5)
+    expect(onAuthenticationLost).toHaveBeenCalledTimes(1)
+    expect(readBack(settingManager, persisted)).toStrictEqual(persisted)
   })
 })
