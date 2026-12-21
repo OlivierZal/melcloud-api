@@ -38,9 +38,9 @@ export interface BaseAPIAdapter {
   readonly clearSync: () => void
   /**
    * Sync check first; when it reads `false`, one best-effort
-   * {@link resumeSession} probe, then a re-check — the lazy self-heal
-   * consumers otherwise hand-roll (a valid persisted Home token reads
-   * unauthenticated until a context fetch has run).
+   * {@link resumeSession}, then a re-check — the lazy self-heal
+   * consumers otherwise hand-roll. A session that stands answers at
+   * once, with no request.
    */
   readonly ensureAuthenticated: () => Promise<boolean>
   /**

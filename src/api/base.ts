@@ -174,18 +174,15 @@ export abstract class BaseAPI extends SessionAPI<SyncParams> {
   public abstract fetch(): Promise<readonly unknown[]>
 
   /**
-   * Sync check first; when it reads `false`, a NON-DESTRUCTIVE probe —
-   * one registry sync, which exercises the persisted session without
-   * touching it — and only if that still leaves us unauthenticated, the
-   * best-effort {@link resumeSession} fallback. The order matters:
-   * `resumeSession` runs a full sign-in, which spends a real login
-   * attempt (server-side throttle counters, the local backoff on a
-   * rejection) and replaces a session that may have been merely
-   * unexercised (a boot-time context fetch that lost the network reads
-   * unauthenticated while a perfectly valid refresh token sits in
-   * storage).
+   * Whether a session can serve requests, signing in when none can. A
+   * session that stands answers `true` at once, with no request: both
+   * dialects read one as standing until an answer refuses it, so
+   * nothing is left to probe before a sign-in is spent. Only where
+   * none stands does the best-effort {@link resumeSession} run, a full
+   * sign-in, which spends a real login attempt (server-side throttle
+   * counters, the local backoff on a rejection).
    *
-   * Every rung reads the RECORDED verdict, not the bare session: a
+   * Both rungs read the RECORDED verdict, not the bare session: a
    * stored credential the server has definitively refused (see
    * {@link resumeSession}) answers `false` here even while
    * `isAuthenticated()` still reads `true` over a session the refusal
@@ -196,16 +193,6 @@ export abstract class BaseAPI extends SessionAPI<SyncParams> {
   public async ensureAuthenticated(): Promise<boolean> {
     if (this.isSessionServable()) {
       return true
-    }
-    if (this.hasPersistedSession()) {
-      // No guard needed: `syncRegistry` is the BEST-EFFORT hook by
-      // contract — it logs and swallows, which is what keeps this probe
-      // non-destructive. The propagating path is `enforceRegistrySync`,
-      // and only the enforced post-auth sync calls it.
-      await this.syncRegistry()
-      if (this.isSessionServable()) {
-        return true
-      }
     }
     await this.resumeSession()
     return this.isSessionServable()

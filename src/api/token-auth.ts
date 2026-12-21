@@ -5,8 +5,15 @@ import { CookieJar } from 'tough-cookie'
 
 import type { HomeTokenResponse } from '../types/index.ts'
 import { AuthenticationError } from '../errors/index.ts'
-import { type HttpResponse, HttpError, readHeaders } from '../http/index.ts'
+import {
+  type HttpResponse,
+  HttpError,
+  HttpStatus,
+  isHttpError,
+  readHeaders,
+} from '../http/index.ts'
 import { redaction } from '../observability/context.ts'
+import { Temporal } from '../temporal.ts'
 import {
   HomeParResponseSchema,
   HomeTokenResponseSchema,
@@ -560,9 +567,50 @@ export const performTokenAuth = async ({
 }
 
 /**
- * Exchange a refresh token for a fresh access token. Returns `null`
- * on **any** failure so the caller can fall through to a full re-auth
- * without threading an exception up the stack — and logs the failure
+ * What a renewal of the access token came to: the new tokens, a grant
+ * the endpoint refused, or a failure that says nothing of the grant,
+ * with the pause the endpoint asked for when it named one.
+ */
+export type TokenRenewal =
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'renewed'; readonly tokens: HomeTokenResponse }
+  | {
+      readonly kind: 'undecided'
+      readonly retryAfter: Temporal.Duration | null
+    }
+
+// The token endpoint's own refusals (RFC 6749, section 5.2): a 400 for a
+// grant it holds invalid, expired or revoked, a 401 for a client it does
+// not know. Nothing else answers for the grant: a server error, a
+// throttle, a page an intermediary put in its place, an answer cut short
+// or unreadable, a transport failure whatever the runtime calls it, the
+// caller's own abort. Telling a failure by its wording read Node's alone
+// (`fetch failed`): workerd's `Network connection lost.` ended sessions
+// nobody had refused.
+const REFUSAL_STATUSES: ReadonlySet<number> = new Set([
+  HttpStatus.BadRequest,
+  HttpStatus.Unauthorized,
+])
+
+const isRenewalRefused = (error: unknown): boolean =>
+  isHttpError(error) && REFUSAL_STATUSES.has(error.response.status)
+
+// The pause the endpoint asked for, in RFC 9110's delta-seconds, the form
+// a throttle or an unavailable server sends. Another form reads as none.
+const toRetryAfter = (error: unknown): Temporal.Duration | null => {
+  if (!isHttpError(error)) {
+    return null
+  }
+  const value = error.response.headers['retry-after']
+  const seconds = typeof value === 'string' ? Number(value) : Number.NaN
+  return Number.isSafeInteger(seconds) && seconds > 0
+    ? Temporal.Duration.from({ seconds })
+    : null
+}
+
+/**
+ * Exchange a refresh token for a fresh access token. It never throws:
+ * the caller reads what the exchange came to, and a failure is logged
  * so its mode stays observable: a failure the core has a class for (a
  * refused or expired grant is a 4xx `HttpError`, a network blip a
  * `fetch failed`) as ONE line naming its cause chain, anything else
@@ -571,7 +619,10 @@ export const performTokenAuth = async ({
  * @param options.refreshToken - The user's refresh token.
  * @param options.limits - What bounds the request.
  * @param options.logger - Sink the failure line is written to.
- * @returns The new token response, or `null` if refresh failed.
+ * @returns The new tokens, or which of the two failures it met: a
+ * grant the endpoint refused is spent, one it gave no verdict on is
+ * still the caller's to renew, once the pause the endpoint asked for
+ * has run.
  */
 export const refreshAccessToken = async ({
   limits,
@@ -581,7 +632,7 @@ export const refreshAccessToken = async ({
   limits: RequestLimits
   logger: Logger
   refreshToken: string
-}): Promise<HomeTokenResponse | null> => {
+}): Promise<TokenRenewal> => {
   const request = {
     limits,
     params: {
@@ -591,9 +642,11 @@ export const refreshAccessToken = async ({
     },
   }
   try {
-    return await tokenRequest(request)
+    return { kind: 'renewed', tokens: await tokenRequest(request) }
   } catch (error) {
     logFailure(logger, 'Refresh token exchange failed:', error)
-    return null
+    return isRenewalRefused(error)
+      ? { kind: 'refused' }
+      : { kind: 'undecided', retryAfter: toRetryAfter(error) }
   }
 }

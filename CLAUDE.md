@@ -768,44 +768,112 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
     alive, two hours where MELCloud throttled it.
 
   It is the no-home loop above by another door, a reuse deemed failed
-  over a session the server accepted. Home now answers
-  `isAuthenticated()`, which a fresh client reads `true` only once
-  `/context` has named who is signed in or answered its `404`. The
-  verdict is exactly that, and NOT "the stored tokens were accepted":
-  tokens the BFF refuses are replaced by the probe's own recovery
-  before the verdict is read, and a `200` that names nobody is no
-  reuse (below). A registry the probe could not read is the next
-  sync's to heal, and the cycle's own line says so in the log. One
-  thing went with the sign-in: a listing unreadable ONCE and readable
-  right after was read again before `create()` returned. It now waits
-  for the next sync, and a host whose client lives one request has
-  none: that request is answered with no unit, the next one is served.
+  over a session the server accepted. From 62.4.1 Home answers
+  `isAuthenticated()` there. A registry the probe could not read is
+  the next sync's to heal, and the cycle's own line says so in the
+  log. One thing went with the sign-in: a listing unreadable ONCE and
+  readable right after was read again before `create()` returned. It
+  now waits for the next sync, and a host whose client lives one
+  request has none: that request is answered with no unit, the next
+  one is served.
   NOT measured: that the real BFF answers a fresh session the payload
   it answers the stored one. It is the account's listing either way,
   and the stand-ins say so by construction; if it ever depended on the
   token, a client would stay on an empty registry until a sign-out and
   a sign-in.
-  NOT changed, measured the same day, and one family: a probe that
-  ends WITHOUT a verdict leaves a fresh Home client with no user, so
-  its reuse is deemed failed. Classic stays signed in on its key in
-  each case and spends no sign-in.
-  - `/context` answering `503` through every retry: one sign-in and
-    ten `/context` reads, the client still unauthenticated when the
-    outage outlasts them (the kernel's Home-only clause holds those
-    numbers). A `429` costs one sign-in too.
-  - a `200` whose identity cannot be read: one sign-in at every start,
-    and still unauthenticated after it, the identity being what
-    `isAuthenticated()` reads.
-  - a start aborted during the probe: no sign-in request leaves, and
-    the core's one-minute sign-in pause is stored for one never made.
-  - with no credentials stored, each of these announces a loss and
-    leaves the periodic sync disarmed, over tokens nobody refused
-    (five reads and no sign-in for the `503`, held by the same block).
 
-  Closing that family means saying that a Home session nobody refused
-  stands before the BFF has named its user, which `isAuthenticated()`
-  and the core's cycle epilogue both read: a wider rule than this one,
-  and the owner's to decide.
+- A Home session nobody refused STANDS, before the BFF has named its
+  user (63.0.0, the owner's word of 2026-12-21). 62.4.1 left one family
+  open, measured that day: a probe that ended WITHOUT a verdict left a
+  fresh Home client with no user, so its reuse was deemed failed, where
+  Classic stays signed in on its key and spends no sign-in. A
+  `/context` answering `503` through every retry, a `429`, a `200`
+  whose identity cannot be read: one sign-in at each such start, the
+  client still unauthenticated after it. A start aborted during the
+  probe: the core's one-minute sign-in pause stored for a sign-in never
+  made. And with no credentials stored, each of these announced a loss
+  and left the periodic sync disarmed, over tokens nobody had refused.
+  `HomeAPI.isAuthenticated()` now reads three things: the user
+  `/context` named, the `404` of an account with no home, and a session
+  the client HOLDS (`hasPersistedSession()`: an access token that has
+  not expired, or a refresh token). It is the reading `ClassicAPI` has
+  always given on its context key and heatzy-api on its token: a
+  session stands until an answer refuses it. The probe's verdict
+  (`reuseSucceeded()`), the cycle's epilogue and
+  `ensureAuthenticated()` all read it, so a probe without a verdict is
+  a reuse: no sign-in, nothing announced, the periodic sync armed, the
+  registry the next sync's to fill. Measured on the matrix the
+  independent reading of 62.4.1 left (thirty-three starts, each with
+  and without credentials), replayed on the final code (2026-12-21):
+  52 are what they were and 14 change, on which sign-ins go from 4 to
+  none and losses announced from 7 to none, and no pause is stored for
+  a sign-in never made.
+  What it costs. `isAuthenticated()` is `true` before any answer, so it
+  promises neither an identity nor a registry: `user` and `context`
+  stay `null` until `/context` names the user, as they already did for
+  good on an account with no home, and a host that needs the units
+  reads the registry or waits for `onSyncComplete` (melcloud-mcp counts
+  an account as served only once its listing has answered). And the
+  ladder of `ensureAuthenticated()` lost its middle rung, the probe of
+  a session held but not yet named: no dialect can be in that state any
+  more, so the rung could only run over a refused credential, where it
+  spent a listing and changed nothing.
+  What ENDS a session is a refusal, and the renewal tells one from a
+  failure. A `401` on a request sends `HomeAPI.reauthenticate` to the
+  token endpoint first, and until 63.0.0 ANY failure there cleared the
+  session before the sign-in that followed: seen red on a `503`, a
+  `429`, a transport failure and the host's own abort, each of which
+  left a host with no credentials at hand signed out for good, a loss
+  announced, over a grant nobody had refused. `refreshAccessToken`
+  answers what the exchange came to (`TokenRenewal`: `renewed`,
+  `refused`, or `undecided` with the pause the endpoint asked for). A
+  refusal is the token endpoint's own (RFC 6749, section 5.2): a `400`
+  for a grant it holds invalid, a `401` for a client it does not know.
+  EVERYTHING ELSE is `undecided`: a 5xx or a 52x, a `408`, a `429`, a
+  `403` an intermediary answered in its place, a `200` that is no token
+  response, an answer cut while it is read, a transport failure whatever
+  the runtime calls it, the caller's abort. The first draft of 63.0.0
+  drew the line the other way round, keeping the failures the core
+  classifies as transient and reading anything else as a refusal: the
+  independent review (2026-12-21) measured on workerd that a refused
+  connection and an answer cut mid-body throw
+  `Network connection lost.`, which no `fetch failed` matcher knows, so
+  the connector signed in over sessions nobody had refused. A failure
+  told by its wording is one runtime's. The session is cleared on
+  `refused` alone, or when there was no refresh token and the `401`
+  stands by itself.
+  A grant kept needs a pause, or it is asked for at every request: an
+  access token past its expiry is renewed ahead of each request
+  (`needsSessionRefresh`, which the core's one-a-second guard on the
+  `401` path does not cover), then once more on that request's `401`.
+  The same review measured it: six token requests for four requests in
+  one second, sixty in thirty minutes of a client inside its own
+  two-hour sign-in pause, where 62.4.1, which cleared the grant, sent
+  two and none. An `undecided` renewal now leaves the token endpoint
+  alone for the pause it asked for (`Retry-After` in delta-seconds), two
+  hours at most, a minute when it named none, zero or a fraction: the
+  core's own figures for a throttled and a failed sign-in. The pause is
+  `renewalBackoffUntil`, persisted with the session, so that a host
+  whose client lives one request honours it too; a renewal that succeeds
+  lifts it, and so does whatever clears the session. The host's own
+  abort pauses nothing: it says nothing of the endpoint. Measured on the
+  review's own reproduction: one token request for that burst, none in
+  the half-hour that follows.
+  The sign-in that follows a failed renewal is unchanged:
+  `resumeSession()` still runs, so a host with credentials signs in as
+  before (a renewal the server never answers still falls back to it,
+  62.2.0's clause), and one without keeps its grant for a request after
+  the pause. Two exceptions, both from the review. No sign-in follows
+  once the host has given up: begun on a signal that has fired, it
+  failed before it was sent and booked a minute's pause on sign-ins for
+  a sign-in nobody made. And an exchange whose grant changed hands while
+  the endpoint answered (a sign-out ended it, a sign-in or another
+  renewal replaced it) stores nothing and ends nothing, the session held
+  being what the caller reads: a renewal that landed after a sign-out
+  signed the client back in. NOT done, weighed: skipping that sign-in
+  after an `undecided` renewal. It would spare a sign-in while the token
+  endpoint is down, and it would leave a grant that endpoint answers
+  `500` for, for good, with nothing ever signing in over it.
 
 - Secrets never travel inside a thrown error. `HttpError` redacts its
   whole snapshot at construction — request headers, BODY and query
@@ -979,9 +1047,10 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   where that fold comes back.
 - Two registry-sync hooks, and swapping them re-opens a shipped bug in
   either direction (54.0.0). `syncRegistry()` is the BEST-EFFORT hook:
-  it logs and swallows, and only the non-destructive callers have it —
-  the `tryReuseSession` probe and the middle rung of
-  `ensureAuthenticated`. It must stay best-effort there because
+  it logs and swallows, and only the non-destructive caller has it —
+  the `tryReuseSession` probe (the middle rung of
+  `ensureAuthenticated` was the other, until 63.0.0). It must stay
+  best-effort there because
   `initialize()` has no try/catch and both `create()` factories await
   it, so a propagating hook would turn a boot-time network blip into a
   REJECTED `create()`, over a persisted session that was merely
@@ -1280,8 +1349,10 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   on its own caller. Do not "simplify" that branch into an await.
 - The reactive-401 recovery is per-dialect, and Classic's asymmetry is
   deliberate. Home's `reauthenticate()` clears the persisted session
-  first, because a BFF `401` IS its access token being refused.
-  Classic's does not, because a Classic `401` does not name the
+  once the renewal is refused, or at once when it holds no refresh
+  token, because a BFF `401` IS its access token being refused (a
+  renewal that fails without a refusal clears nothing since 63.0.0,
+  the session bullet above). Classic's does not, because a Classic `401` does not name the
   session: the zone-level `GetSettings` refusal above answers `401`
   while the very same context key keeps serving `/User/ListDevices`,
   so clearing there would destroy a working session over one
@@ -1291,17 +1362,17 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   while it was, `AuthRetryPolicy` spent its one guarded replay
   re-sending the key MELCloud had just refused, against an upstream
   that throttles. Both halves are kernel-pinned on both legs.
-- `ensureAuthenticated()`'s middle rung calls `syncRegistry()`
-  UNGUARDED, by decision — 54.0.0 dropped the `try`/`catch`,
-  re-examined and upheld 2026-08-30. The hook's best-effort contract
-  is the guarantee, and it is PINNED rather than merely documented:
-  both shipped dialects reach it through `runBestEffortSyncCycle`, and
-  the kernel's non-destructive-probe clause fails on BOTH legs the
-  moment that swallow is removed. A defensive `catch` would also be
-  uncoverable at 100 %: the only harness that can make the hook throw
-  is `base-api.test.ts`'s synthetic subclass, whose `syncRegistry`
-  mirrors the dialects on purpose, so covering the branch would mean
-  making the harness lie about the contract it exists to mirror.
+- `ensureAuthenticated()` has two rungs and issues no registry sync of
+  its own (63.0.0, the session bullet above): a session that stands
+  answers at once, on the RECORDED verdict (`isSessionServable()`), and
+  `resumeSession()` runs where none does. Its middle rung, a
+  `syncRegistry()` probe of a session held but not yet named, went with
+  the state it existed for. The hook's best-effort contract keeps one
+  caller that depends on it, the `tryReuseSession` probe, and it is
+  PINNED rather than merely documented: both shipped dialects reach it
+  through `runBestEffortSyncCycle`, and the kernel's
+  non-destructive-probe clause fails on BOTH legs the moment that
+  swallow is removed.
 
 ## Mechanism boundary (@olivierzal/api-core)
 

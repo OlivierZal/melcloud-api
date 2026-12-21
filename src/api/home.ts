@@ -1,4 +1,4 @@
-import { FailureStreaks } from '@olivierzal/api-core'
+import { FailureStreaks, formatDurationHuman } from '@olivierzal/api-core'
 import { SESSION_REFRESH_AHEAD_MS } from '@olivierzal/api-core/time-units'
 
 import type { HomeDevice } from '../entities/home-device.ts'
@@ -53,6 +53,7 @@ import type { HomeAPIAdapter, HomeAPIConfig } from './home-types.ts'
 import { BaseAPI } from './base.ts'
 import {
   type RequestLimits,
+  type TokenRenewal,
   performTokenAuth,
   refreshAccessToken,
 } from './token-auth.ts'
@@ -63,6 +64,23 @@ const ATW_UNIT_PATH = '/monitor/atwunit'
 const CONTEXT_PATH = '/context'
 // The strict-parse drift's streak subject, distinct from the request's.
 const CONTEXT_DRIFT_SUBJECT = 'GET /context (strict)'
+// How long the token endpoint is left alone after a renewal it gave no
+// verdict on: the pause it asked for, two hours at most (the core's cap
+// on a throttled sign-in), and when it named none, the minute the core
+// waits after a sign-in that failed the same way.
+const RENEWAL_BACKOFF = Temporal.Duration.from({ minutes: 1 })
+const RENEWAL_BACKOFF_CAP = Temporal.Duration.from({ hours: 2 })
+
+const toRenewalPause = (
+  retryAfter: Temporal.Duration | null,
+): Temporal.Duration => {
+  if (retryAfter === null) {
+    return RENEWAL_BACKOFF
+  }
+  return Temporal.Duration.compare(retryAfter, RENEWAL_BACKOFF_CAP) > 0
+    ? RENEWAL_BACKOFF_CAP
+    : retryAfter
+}
 // The stale window as the connectivity lines spell it, from the one
 // constant the facade's `isAvailable` reads.
 const STALE_WINDOW = `${String(STALE_COMMUNICATION_HOURS)} h`
@@ -329,6 +347,13 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
 
   @setting
   private accessor refreshToken = ''
+
+  // Until when the token endpoint is left alone after a renewal it gave
+  // no verdict on, in epoch milliseconds (`''` when it is not). Stored
+  // with the session, so that a host whose client lives one request
+  // honours it too.
+  @setting
+  private accessor renewalBackoffUntil = ''
 
   // The OIDC flow drives `fetch` itself, beside the transport: each of
   // its requests takes the transport's limit and this client's abort.
@@ -621,15 +646,18 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
   }
 
   /**
-   * Whether the session is usable: `true` once `/context` resolved a
-   * user identity, and also for an account the BFF accepted but that
-   * has no MELCloud Home home — there {@link user} and {@link context}
-   * stay `null`, so an authenticated client is NOT a promise of an
-   * identity.
-   * @returns `true` while the session can serve requests.
+   * Whether a session stands: one `/context` has answered for, by
+   * naming who is signed in or with the `404` of an account that has no
+   * MELCloud Home home, or one this client holds and that no answer
+   * has refused. A session that stands is NOT a promise of an identity,
+   * nor of a registry: {@link user} and {@link context} stay `null`
+   * until `/context` has named the user, and for good on an account
+   * with no home. What ends it is a refusal: a `401` the renewal could
+   * not answer, or a sign-out.
+   * @returns `true` while a session stands.
    */
   public isAuthenticated(): boolean {
-    return this.#user !== null || this.#hasNoHome
+    return this.#user !== null || this.#hasNoHome || this.hasPersistedSession()
   }
 
   /**
@@ -667,6 +695,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
     this.accessToken = ''
     this.refreshToken = ''
     this.expiry = ''
+    this.renewalBackoffUntil = ''
   }
 
   protected override clearRegistry(): void {
@@ -765,32 +794,50 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
 
   /**
    * Home session refresh = try the cheap refresh-token exchange
-   * first; if the refresh token is rejected (or missing), fall
-   * through to a full {@link resumeSession} (re-auth from persisted
-   * username/password). `resumeSession` logs + swallows on failure;
-   * the 401 retry path on the triggering request handles hard errors.
+   * first; if it gave no new tokens (or there is no refresh token),
+   * fall through to a full {@link resumeSession} (re-auth from
+   * persisted username/password), unless the host has given up: a
+   * sign-in begun on a signal that has fired fails before it is sent,
+   * and books a pause on sign-ins for a sign-in nobody made.
+   * `resumeSession` logs + swallows on failure; the 401 retry path on
+   * the triggering request handles hard errors.
    */
   protected override async performSessionRefresh(): Promise<void> {
-    if (this.refreshToken !== '' && (await this.#refreshAccessToken())) {
+    if (
+      (this.refreshToken !== '' &&
+        (await this.#refreshAccessToken()) === 'renewed') ||
+      this.abortSignal?.aborted === true
+    ) {
       return
     }
     await this.resumeSession()
   }
 
   /**
-   * Reactive-401 refresh for Home. The access token was just
-   * rejected, so we clear it before trying recovery: first the
-   * cheap refresh-token exchange, then a full {@link resumeSession}
-   * as fallback. The shared {@link AuthRetryPolicy} replays the
-   * original request on success.
+   * Reactive-401 recovery for Home: the cheap refresh-token exchange
+   * first, then a full {@link resumeSession}. The session is cleared
+   * between the two only when the server has had its word on it: the
+   * token endpoint refused the renewal, or there was no refresh token
+   * to renew with, and the `401` then stands alone. A renewal that
+   * failed without a refusal (a server error, a throttle, an answer
+   * cut short or unreadable, a transport failure, the host's abort)
+   * says nothing of the grant, which stays, renewed again once the
+   * pause the endpoint was given has run; cleared there, a host with
+   * no credentials at hand lost for good a session nobody had refused.
+   * No sign-in follows once the host has given up. The shared
+   * {@link AuthRetryPolicy} replays the original request on success.
    * @returns `true` when the instance is authenticated afterwards.
    */
   protected override async reauthenticate(): Promise<boolean> {
-    if (this.refreshToken !== '' && (await this.#refreshAccessToken())) {
+    const renewal =
+      this.refreshToken === '' ? 'refused' : await this.#refreshAccessToken()
+    if (renewal === 'renewed') {
       return true
     }
-    this.clearPersistedSession()
-    return this.resumeSession()
+    if (renewal === 'refused') {
+      this.clearPersistedSession()
+    }
+    return this.abortSignal?.aborted !== true && this.resumeSession()
   }
 
   /**
@@ -798,19 +845,21 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
    * `/context` once and hydrates `context`/`user` AND the device
    * registry in a single request; an expired token triggers the
    * pipeline's 401-retry + refresh-token flow along the way. The
-   * verdict reads ONE thing: whether `/context` named who is signed
-   * in, or answered the `404` of an account with no home. Either is
-   * the BFF answering for a session it accepts, the persisted one or
-   * the one the probe's own recovery put in its place. What the probe
-   * could read of the registry decides nothing: a full sign-in over
-   * such a session buys a second read of the listing and no more,
+   * verdict reads ONE thing: whether a session stands once the probe is
+   * over ({@link isAuthenticated}). One the BFF answered for stands, by
+   * naming who is signed in or with the `404` of an account with no
+   * home. So does one the probe got no verdict on (a server error
+   * through every retry, a throttle, an identity that cannot be read,
+   * a start aborted on the way): nobody refused its tokens, and a full
+   * sign-in over them buys a second read of the listing and no more,
    * which the next sync gives without one. It cost a sign-in the
-   * upstream throttles, at every start of a host whose client lives
-   * one request, and with no stored credentials it announced as lost
-   * a session that was alive. A registry the probe could not read
-   * (even the salvage parse failed) is the next sync's to heal.
-   * @returns `true` once `/context` has named the user or answered
-   * its `404`.
+   * upstream throttles, at every such start of a host whose client
+   * lives one request, and with no stored credentials it announced as
+   * lost a session that was alive. What the probe REFUSED does not
+   * stand: a `401` the renewal could not answer has cleared the tokens
+   * by the time the verdict is read. A registry the probe could not
+   * read is the next sync's to heal.
+   * @returns `true` while a session stands after the probe.
    */
   protected override reuseSucceeded(): boolean {
     return this.isAuthenticated()
@@ -957,6 +1006,21 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
     })
   }
 
+  // What a renewal of the grant still held leaves behind: the tokens it
+  // gave, or, when it said nothing of the grant, the pause the token
+  // endpoint is given. The host's own abort pauses nothing.
+  #keepRenewal(renewal: TokenRenewal): void {
+    if (renewal.kind === 'renewed') {
+      this.#storeTokens(renewal.tokens)
+      this.renewalBackoffUntil = ''
+    } else if (
+      renewal.kind === 'undecided' &&
+      this.abortSignal?.aborted !== true
+    ) {
+      this.#pauseRenewals(renewal.retryAfter)
+    }
+  }
+
   // The state an account with no home settles into: no identity, no
   // context, and the marker up — so the session reads valid and nothing
   // ever tries to sign in again on its behalf.
@@ -995,6 +1059,14 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
     return model === undefined
       ? err({ entityId: id, kind: 'not-found' })
       : ok(model)
+  }
+
+  #pauseRenewals(retryAfter: Temporal.Duration | null): void {
+    const pause = toRenewalPause(retryAfter)
+    this.renewalBackoffUntil = String(
+      Temporal.Now.instant().add(pause).epochMilliseconds,
+    )
+    this.logger.log(`Token renewals paused for ${formatDurationHuman(pause)}`)
   }
 
   // The drift streak's two moves: a strict parse that holds closes it
@@ -1044,20 +1116,36 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
   }
 
   /**
-   * Use the refresh token to obtain a fresh access token.
-   * @returns Whether the refresh succeeded.
+   * Use the refresh token to obtain a fresh access token, and store
+   * what the exchange gave. An exchange that gave no verdict leaves the
+   * token endpoint alone for the time it asked, a minute when it named
+   * none, two hours at most: kept, the grant was otherwise renewed
+   * again ahead of every request and once more on its `401`. The
+   * host's own abort says nothing of the endpoint and pauses nothing.
+   * The grant may change hands while the endpoint answers (a sign-out
+   * ends it, a sign-in or another renewal replaces it): what the
+   * exchange says of the grant left behind then stores nothing and
+   * ends nothing, and the session held is what the caller reads.
+   * @returns What the renewal came to for the session held.
    */
-  async #refreshAccessToken(): Promise<boolean> {
-    const tokens = await refreshAccessToken({
+  async #refreshAccessToken(): Promise<TokenRenewal['kind']> {
+    if (
+      Number(this.renewalBackoffUntil) >
+      Temporal.Now.instant().epochMilliseconds
+    ) {
+      return 'undecided'
+    }
+    const { refreshToken } = this
+    const renewal = await refreshAccessToken({
       limits: this.#authLimits,
       logger: this.logger,
-      refreshToken: this.refreshToken,
+      refreshToken,
     })
-    if (tokens === null) {
-      return false
+    if (this.refreshToken !== refreshToken) {
+      return this.refreshToken === '' ? 'undecided' : 'renewed'
     }
-    this.#storeTokens(tokens)
-    return true
+    this.#keepRenewal(renewal)
+    return renewal.kind
   }
 
   // Edge-triggered and deliberately unthrottled: one line when a unit's

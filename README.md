@@ -133,7 +133,7 @@ if (device !== undefined) {
 
 `api.authenticate({ username, password })` signs in after `create()`, and throws when it fails: `AuthenticationError` when MELCloud refuses the credentials, `AuthenticationThrottledError` (a subclass of it, to test first) when it is blocking sign-ins for a while, `RegistrySyncError` when the sign-in went through but the devices could not be read, and the network or HTTP failure itself otherwise. `api.logOut()` forgets the session, the credentials and the devices.
 
-To keep the session across restarts, pass a `settingManager`: a string store with `get`, `set` and an optional `unset`. The next `create()` restores the session from it, and needs no credentials. Without a store, everything stays in memory.
+To keep the session across restarts, pass a `settingManager`: a string store with `get`, `set` and an optional `unset`. The next `create()` restores the session from it, and needs no credentials. A restored session stands until MELCloud refuses it: `isAuthenticated()` is `true` for it even when MELCloud could not be reached at start, and the devices then arrive with the next refresh (`events.onSyncComplete`). Without a store, everything stays in memory.
 
 ```ts title="setting-manager"
 import { HomeAPI } from '@olivierzal/melcloud-api'
@@ -152,12 +152,12 @@ const api = await HomeAPI.create({
 })
 ```
 
-The keys are `username`, `password`, `expiry` and `loginBackoffUntil` for either client, plus `contextKey` for `ClassicAPI`, and `accessToken` and `refreshToken` for `HomeAPI`. When one store serves both clients, give each its own key prefix in your `get` and `set`.
+The keys are `username`, `password`, `expiry` and `loginBackoffUntil` for either client, plus `contextKey` for `ClassicAPI`, and `accessToken`, `refreshToken` and `renewalBackoffUntil` for `HomeAPI`. When one store serves both clients, give each its own key prefix in your `get` and `set`.
 
 > [!IMPORTANT]
 > The store receives the account password and the session tokens as plain strings. Back it with secure storage.
 
-The client renews the session when it is within 5 minutes of expiry. On a 401, it signs in again once and replays the request once. When only a new sign-in can restore the session, because MELCloud refuses the stored credentials or because a MELCloud Home session ends while no credentials are stored, it calls `events.onAuthenticationLost` once, and stops refreshing the devices until `authenticate()` succeeds.
+The client renews the session when it is within 5 minutes of expiry. On a 401, it signs in again once and replays the request once. When MELCloud Home's token endpoint gives no answer on a renewal, the client keeps the session and leaves that endpoint alone for as long as it asks, two hours at most, a minute when it names no time. When only a new sign-in can restore the session, because MELCloud refuses the stored credentials or because a MELCloud Home session ends while no credentials are stored, it calls `events.onAuthenticationLost` once, and stops refreshing the devices until `authenticate()` succeeds.
 
 ### Find devices, buildings and zones
 
