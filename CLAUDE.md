@@ -215,7 +215,9 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   unrelated writes, mode changes and power cycles). The probe scripts
   were investigation artifacts kept out of the repo.
 - Combining ATA groups is the SDK's, deciding which groups belong
-  together is the host's (60.8.0). `combineAtaGroups` takes any
+  together is the host's (60.8.0), under one rule the SDK states since
+  62.4.0 (`/zones`, the bullet after the settings'). `combineAtaGroups`
+  takes any
   `AtaGroup` — the Classic zone facades, both dialects' ATA device
   facades, the Home building facade — and answers the same contract:
   com.melcloud's merged building, a Classic building and a Home
@@ -255,6 +257,37 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   protection is outside the contract, Home alone having it: a host
   addresses the Home building for it. And a holiday window reaches each
   wire on that wire's clock, the two writes being each dialect's own.
+- Which buildings are one house is stated ONCE, in `src/zones.ts`
+  (62.4.0, `/zones`). The rule was com.melcloud's own, in its
+  `public/zones.mts`, while one host applied it; the MELCloud connector
+  for Claude (`melcloud-mcp`) made a second, with a twin of that file to
+  keep in step by hand, and two hosts on one rule is the threshold for
+  the SDK to hold it: a drift between the copies lists a house once here
+  and twice there, on the same accounts. What the module states: the
+  same-house key (`toBuildingKey`: trimmed, NFC, letter case kept), the
+  pairs (`pairSameNameBuildings`: exactly one building per account under
+  that key, a name either account holds twice pairing nothing), the one
+  entry a pair becomes (`mergeSameNameBuildings`, and `toMergedItem` in a
+  flat list), the order (`sortByBuilding`, stable, so a Home building
+  keeps its devices behind it), the tags of a name that could not merge
+  (`tagSameNameBuildings`, AFTER the sort, which keys on the untagged
+  names) and the value a zone is addressed by (`getZoneId`,
+  `toMergedValue`, the prefix predicates: a Home id may hold
+  underscores, so a value is told by its prefix and a merged house is
+  looked up whole among the pairs, never split). The division of 60.8.0
+  stands: `combineAtaGroups` and `combineSettingsTargets` know no name,
+  and a host still chooses what it lists (every building, or the ones
+  that hold an air-to-air unit) and resolves each half of a pair to its
+  facade. What stayed with the hosts is what one host alone does:
+  com.melcloud's picker indentation and the two helpers that carry a
+  stored or a live selection across a list that moved (`toHouseDefault`,
+  `toFollowedValues`), the connector's flat `{ id, level, name }`
+  entries. The module imports types alone, so its emitted closure is
+  itself: it has its subpath, and it is on the webview floor
+  (com.melcloud's settings page and widgets import it for values). The
+  buildings are compared with the collation of whoever calls
+  (`localeCompare`, no locale given): a phone's in a webview, the
+  process's on a server.
 - Home has no client-side no-change check. `updateValues` refuses only
   a payload with no defined value (`NoChangesError`), never one the
   unit already holds, so a Home group write PUTs every ATA member — and
@@ -1533,7 +1566,7 @@ whenever an overlay changes:
   `wireNamingFiles`, the ten globs of the layers that
   speak to MELCloud (the strict core applies to the rest); the
   `classic-flags.ts` no-magic-numbers ledger; `webviewFloorBlock` over
-  the ten-module browser-reachable closure; and the
+  the eleven-module browser-reachable closure; and the
   `require-unicode-regexp` `u` pin over all of `src` (the last two are
   argued under Lint doctrine below).
 - `vitest.config.ts`: the decorator transform pairing (`oxc: false` +
