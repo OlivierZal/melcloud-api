@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest'
 
+import { HomeDeviceType } from '../../src/constants.ts'
+import { HomeDevice } from '../../src/entities/home-device.ts'
+import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { Temporal } from '../../src/temporal.ts'
 import {
   homeAtwDevice,
   homeAtwDeviceData,
   homeBuildingRef,
   homeDevice,
 } from '../home-fixtures.ts'
+
+// A unit that joins over a streak an earlier client left open.
+const joinSince = (
+  hoursAgo: number,
+  isConnected: boolean,
+): { device: HomeDevice; since: Temporal.PlainDateTime } => {
+  const since = Temporal.Now.plainDateTimeISO('UTC').subtract({
+    hours: hoursAgo,
+  })
+  const device = new HomeDevice({
+    building: homeBuildingRef(),
+    device: homeAtwDeviceData({ id: 'atw-1', isConnected }),
+    disconnectedSince: since,
+    isOwner: true,
+    type: HomeDeviceType.Atw,
+  })
+  return { device, since }
+}
 
 describe('home device entity', () => {
   it('discriminates ATA via isAta()/isAtw()', () => {
@@ -62,7 +84,10 @@ describe('home device entity', () => {
     const device = homeDevice({ id: 'ata-1', isConnected: false })
     const since = device.disconnectedSince
 
-    expect(device.initialTransition).toStrictEqual({ kind: 'disconnected' })
+    expect(device.initialTransition).toStrictEqual({
+      kind: 'disconnected',
+      since,
+    })
     expect(
       device.sync(
         { ...device.data, isConnected: false },
@@ -77,5 +102,37 @@ describe('home device entity', () => {
         homeBuildingRef(),
       ),
     ).toStrictEqual({ kind: 'reconnected', since, syncs: 2 })
+  })
+
+  // A streak an earlier client left open goes on from its own start, and
+  // the wrapper says at once where it stands.
+  describe('over a streak an earlier client left open', () => {
+    it('goes on from its start inside the stale window', () => {
+      const { device, since } = joinSince(1, false)
+
+      expect(device.disconnectedSince).toBe(since)
+      expect(device.initialTransition).toStrictEqual({
+        kind: 'disconnected',
+        since,
+      })
+    })
+
+    it('reads `stale` at once past the window, and once', () => {
+      const { device, since } = joinSince(STALE_COMMUNICATION_HOURS + 1, false)
+
+      expect(device.initialTransition).toStrictEqual({ kind: 'stale', since })
+      expect(device.sync(device.data, true, homeBuildingRef())).toBeNull()
+    })
+
+    it('closes it, no sync counted, for a unit that came back in between', () => {
+      const { device, since } = joinSince(1, true)
+
+      expect(device.disconnectedSince).toBeNull()
+      expect(device.initialTransition).toStrictEqual({
+        kind: 'reconnected',
+        since,
+        syncs: 0,
+      })
+    })
   })
 })

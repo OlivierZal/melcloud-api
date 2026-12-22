@@ -5,6 +5,11 @@ import type { HomeDevice } from '../entities/home-device.ts'
 import { type HomeAtwZoneMode, HomeDeviceType } from '../constants.ts'
 import { fetchDevices, setting, syncDevices } from '../decorators/index.ts'
 import {
+  formatHomeDisconnections,
+  parseHomeDisconnections,
+  toUtcInstantString,
+} from '../entities/home-disconnections.ts'
+import {
   type HomeConnectivityEvent,
   type TypedHomeDeviceData,
   HomeRegistry,
@@ -109,11 +114,6 @@ const formatStreakAge = (since: Temporal.PlainDateTime): string => {
   }
   return minutes > 0 ? `${String(minutes)} min` : 'under a minute'
 }
-
-// The streak start is UTC wall clock by construction; the line says so
-// with the instant's own `Z`.
-const toUtcInstantString = (since: Temporal.PlainDateTime): string =>
-  since.toZonedDateTime('UTC').toInstant().toString({ smallestUnit: 'second' })
 
 const FROST_PROTECTION_PATH = '/monitor/protection/frost'
 const HOLIDAY_MODE_PATH = '/monitor/holidaymode'
@@ -344,6 +344,13 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
 
   @setting
   private accessor accessToken = ''
+
+  // Since when each unit that reads disconnected has (`''` when none
+  // does). Stored because the listing dates nothing: a client that
+  // started over would count the day again, and a unit cut off for a
+  // week would read available all through it.
+  @setting
+  private accessor disconnections = ''
 
   @setting
   private accessor refreshToken = ''
@@ -699,7 +706,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
   }
 
   protected override clearRegistry(): void {
-    this.#registry.syncDevices([])
+    this.#syncUnits([])
     this.#driftStreaks.clear()
   }
 
@@ -877,7 +884,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
         // entry point saw the 404.
         return []
       }
-      const events = this.#registry.syncDevices(
+      const events = this.#syncUnits(
         // Guest entries first: the collapse keeps the LAST entry per
         // id, so a device duplicated across `buildings` and
         // `guestBuildings` keeps its owned tag and reaches the registry
@@ -1031,7 +1038,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
     this.#hasNoHome = true
     // Emptied here rather than at one call site, so the state is the
     // same whichever entry point observed the `404`.
-    this.#registry.syncDevices([])
+    this.#syncUnits([])
     // Once per episode, not once per sync cycle: the timer keeps
     // polling so a home created later is picked up, and a settled
     // state must not read as a minute-by-minute alarm.
@@ -1165,7 +1172,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
     switch (transition.kind) {
       case 'disconnected': {
         this.logger.log(
-          `${subject} reads disconnected (isConnected: false); it reads unavailable after ${STALE_WINDOW} of continuous disconnection`,
+          `${subject} reads disconnected (isConnected: false) since ${toUtcInstantString(transition.since)}; it reads unavailable after ${STALE_WINDOW} of continuous disconnection`,
         )
         break
       }
@@ -1177,7 +1184,7 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
       }
       case 'stale': {
         this.logger.error(
-          `${subject} has read disconnected for ${STALE_WINDOW} since ${toUtcInstantString(transition.since)}; it now reads unavailable`,
+          `${subject} has read disconnected for over ${STALE_WINDOW}, since ${toUtcInstantString(transition.since)}; it now reads unavailable`,
         )
         break
       }
@@ -1216,5 +1223,22 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
       this.refreshToken = refreshToken
     }
     this.expiry = Temporal.Now.instant().add({ seconds: expiresIn }).toString()
+  }
+
+  // The registry and the stored starts of its disconnection streaks move
+  // as one: the stored ones open the streaks of the units that join, and
+  // what is stored is then read off the registry, so that a unit that
+  // reconnects, or leaves the listing, leaves it too. Written when it
+  // changes, never once per sync.
+  #syncUnits(units: TypedHomeDeviceData[]): readonly HomeConnectivityEvent[] {
+    const events = this.#registry.syncDevices(
+      units,
+      parseHomeDisconnections(this.disconnections),
+    )
+    const disconnections = formatHomeDisconnections(this.#registry.getDevices())
+    if (disconnections !== this.disconnections) {
+      this.disconnections = disconnections
+    }
+    return events
   }
 }

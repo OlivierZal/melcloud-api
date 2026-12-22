@@ -12,6 +12,7 @@ export {
   collectDroppedHomeUnits,
   describeRefusedPaths,
   HomeContextSchema,
+  HomeDisconnectionsSchema,
   HomeEnergyDataSchema,
   HomeEnergyReportDataSchema,
   HomeErrorLogEntryListSchema,

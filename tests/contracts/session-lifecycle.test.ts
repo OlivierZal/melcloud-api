@@ -23,6 +23,8 @@ import {
 } from 'vitest'
 
 import type { BaseAPI } from '../../src/api/base.ts'
+import type { ClassicAPISettings } from '../../src/api/classic-types.ts'
+import type { HomeAPISettings } from '../../src/api/home-types.ts'
 import type {
   BaseAPIConfig,
   LifecycleEvents,
@@ -193,7 +195,9 @@ interface SessionLifecycleDriver {
    */
   readonly registryPayload: unknown
   /**
-   * Persisted keys the dialect owns on top of {@link BASE_PERSISTED_KEYS}.
+   * Persisted keys the dialect owns on top of {@link BASE_PERSISTED_KEYS},
+   * each one its published settings type names: a host types its own
+   * store on that type, and 63.0.0 wrote a key it did not carry.
    */
   readonly sessionKeys: readonly string[]
   readonly create: (config: BaseAPIConfig) => Promise<SessionUnderTest>
@@ -529,7 +533,7 @@ const classicDriver: SessionLifecycleDriver = {
   refusedSignInChain:
     'AuthenticationError: MELCloud Classic rejected the credentials',
   registryPayload: classicPayload,
-  sessionKeys: ['contextKey'],
+  sessionKeys: ['contextKey'] satisfies (keyof ClassicAPISettings)[],
   stage: stageClassic,
   create: async (config) => {
     const api = await ClassicAPI.create({
@@ -654,7 +658,11 @@ const homeDriver: SessionLifecycleDriver = {
     'AuthenticationError: MELCloud rejected the credentials — caused by HttpError: Unauthorized',
   registryCycleCount: homeContextCount,
   registryPayload: homePayload,
-  sessionKeys: ['accessToken', 'refreshToken', 'renewalBackoffUntil'],
+  sessionKeys: [
+    'accessToken',
+    'refreshToken',
+    'renewalBackoffUntil',
+  ] satisfies (keyof HomeAPISettings)[],
   stage: stageHome,
   create: async (config) => {
     const api = await HomeAPI.create({

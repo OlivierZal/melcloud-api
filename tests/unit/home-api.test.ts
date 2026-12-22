@@ -23,7 +23,7 @@ import {
 } from 'vitest'
 
 import type { HomeAPI } from '../../src/api/home.ts'
-import type { HomeAPIConfig } from '../../src/api/index.ts'
+import type { HomeAPIConfig, HomeAPISettings } from '../../src/api/index.ts'
 import type {
   HomeEnergyData,
   HomeErrorLogEntry,
@@ -3590,9 +3590,14 @@ describe('melcloud home API', () => {
     const createReadingAtw = async (
       logger: ReturnType<typeof createLogger>,
       isConnected: boolean,
-      toContext = contextReadingAtw,
+      {
+        store: { settingManager } = persistedSessionStore(),
+        toContext = contextReadingAtw,
+      }: {
+        store?: ReturnType<typeof createSettingStore>
+        toContext?: (isConnected: boolean) => HttpResponse
+      } = {},
     ): ReturnType<typeof melCloudHomeApi.create> => {
-      const { settingManager } = persistedSessionStore()
       mockRequest.mockResolvedValueOnce(toContext(isConnected))
       return melCloudHomeApi.create({
         baseURL: BASE_URL,
@@ -3626,7 +3631,7 @@ describe('melcloud home API', () => {
 
       expect(logger.log).toHaveBeenCalledWith(
         '[Home]',
-        'ATW unit device-2 reads disconnected (isConnected: false); it reads unavailable after 24 h of continuous disconnection',
+        'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
       )
       expect(unitLines(logger)).toHaveLength(1)
       expect(unitLines(logger).join('\n')).not.toContain(
@@ -3645,7 +3650,7 @@ describe('melcloud home API', () => {
 
       expect(logger.error).toHaveBeenCalledWith(
         '[Home]',
-        'ATW unit device-2 has read disconnected for 24 h since 2026-10-02T10:00:00Z; it now reads unavailable',
+        'ATW unit device-2 has read disconnected for over 24 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
       )
       expect(logger.error).toHaveBeenCalledTimes(1)
     })
@@ -3687,7 +3692,9 @@ describe('melcloud home API', () => {
     // owned tag still wins the collapse, and no line doubles with it.
     it('counts each cycle once for a unit listed under both buildings and guestBuildings', async () => {
       const logger = createLogger()
-      const api = await createReadingAtw(logger, false, contextListingAtwTwice)
+      const api = await createReadingAtw(logger, false, {
+        toContext: contextListingAtwTwice,
+      })
       await fetchReadingAtw(api, false, contextListingAtwTwice)
       clock.mockReturnValue(start.add({ hours: 1 }))
       await fetchReadingAtw(api, true, contextListingAtwTwice)
@@ -3698,6 +3705,150 @@ describe('melcloud home API', () => {
       )
       expect(unitLines(logger)).toHaveLength(2)
       expect(api.registry.getById('device-2')?.isOwner).toBe(true)
+    })
+
+    // The listing dates nothing, so the start of a streak is stored for
+    // the client that comes next: a host restarts for reasons that have
+    // nothing to do with the unit.
+    describe('across clients', () => {
+      const settingKey = 'disconnections' satisfies keyof HomeAPISettings
+      const stored = JSON.stringify({ 'device-2': '2026-10-02T10:00:00Z' })
+
+      const storedDisconnections = ({
+        settingManager,
+      }: ReturnType<typeof createSettingStore>): string =>
+        settingManager.get(settingKey) ?? ''
+
+      const writesOf = ({
+        setSpy,
+      }: ReturnType<typeof createSettingStore>): string[] =>
+        setSpy.mock.calls
+          .filter(([key]) => key === settingKey)
+          .map(([, value]) => value)
+
+      it('reports a streak past the window at the first sync, as an error dating its start', async () => {
+        const store = persistedSessionStore()
+        await createReadingAtw(createLogger(), false, { store })
+        clock.mockReturnValue(
+          start.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 }),
+        )
+        const logger = createLogger()
+        await createReadingAtw(logger, false, { store })
+
+        expect(logger.error).toHaveBeenCalledWith(
+          '[Home]',
+          'ATW unit device-2 has read disconnected for over 24 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
+        )
+        expect(unitLines(logger)).toHaveLength(1)
+      })
+
+      it('opens its log on a streak inside the window, dated from its start', async () => {
+        const store = persistedSessionStore()
+        await createReadingAtw(createLogger(), false, { store })
+        clock.mockReturnValue(start.add({ hours: 3 }))
+        const logger = createLogger()
+        await createReadingAtw(logger, false, { store })
+
+        expect(unitLines(logger)).toStrictEqual([
+          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
+        ])
+        expect(storedDisconnections(store)).toBe(stored)
+      })
+
+      it('closes a streak that ended while no client was running', async () => {
+        const store = persistedSessionStore()
+        await createReadingAtw(createLogger(), false, { store })
+        clock.mockReturnValue(start.add({ hours: 3 }))
+        const logger = createLogger()
+        await createReadingAtw(logger, true, { store })
+
+        expect(unitLines(logger)).toStrictEqual([
+          'ATW unit device-2 reads connected again after 3 h 0 min (0 disconnected syncs)',
+        ])
+        expect(storedDisconnections(store)).toBe('')
+      })
+
+      it('stores a start when the streak opens and drops it when it closes, never once per sync', async () => {
+        const store = persistedSessionStore()
+        const api = await createReadingAtw(createLogger(), true, { store })
+        await fetchReadingAtw(api, true)
+
+        expect(writesOf(store)).toStrictEqual([])
+
+        await fetchReadingAtw(api, false)
+        clock.mockReturnValue(start.add({ minutes: 1 }))
+        await fetchReadingAtw(api, false)
+
+        expect(writesOf(store)).toStrictEqual([stored])
+
+        await fetchReadingAtw(api, true)
+        await fetchReadingAtw(api, true)
+
+        expect(writesOf(store)).toStrictEqual([stored, ''])
+      })
+
+      it('dates its own streaks all the same with no store to keep them', async () => {
+        setupSuccessfulLogin()
+        const logger = createLogger()
+        const api = await createApi({ logger })
+        await fetchReadingAtw(api, false)
+        clock.mockReturnValue(start.add({ hours: 1 }))
+        await fetchReadingAtw(api, true)
+
+        expect(unitLines(logger)).toStrictEqual([
+          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
+          'ATW unit device-2 reads connected again after 1 h 0 min (1 disconnected sync)',
+        ])
+      })
+
+      it('drops the start of a unit that leaves the listing', async () => {
+        const store = persistedSessionStore()
+        const api = await createReadingAtw(createLogger(), false, { store })
+        await fetchReadingAtw(api, false, () =>
+          mockHttpResponse(homeContextData({ guestBuildings: [] }), {}, 200),
+        )
+
+        expect(storedDisconnections(store)).toBe('')
+      })
+
+      it('leaves no start behind a sign-out', async () => {
+        const store = persistedSessionStore()
+        const api = await createReadingAtw(createLogger(), false, { store })
+
+        expect(storedDisconnections(store)).toBe(stored)
+
+        api.logOut()
+
+        expect(storedDisconnections(store)).toBe('')
+      })
+
+      it('leaves no start behind an account that has no home any more', async () => {
+        const store = persistedSessionStore()
+        const api = await createReadingAtw(createLogger(), false, { store })
+        mockRequest.mockRejectedValueOnce(httpNotFound())
+        await api.fetch()
+
+        expect(storedDisconnections(store)).toBe('')
+      })
+
+      it.each([
+        { label: 'no JSON', text: 'device-2' },
+        { label: 'no object', text: '[]' },
+        { label: 'no instant', text: '{"device-2":"yesterday"}' },
+        { label: 'no text', text: '{"device-2":0}' },
+      ])(
+        'opens the streak at its own first sync over a stored value that is $label',
+        async ({ text }) => {
+          const store = persistedSessionStore()
+          store.settingManager.set(settingKey, text)
+          const api = await createReadingAtw(createLogger(), false, { store })
+
+          expect(
+            api.registry.getById('device-2')?.disconnectedSince,
+          ).toStrictEqual(start)
+          expect(storedDisconnections(store)).toBe(stored)
+        },
+      )
     })
   })
 

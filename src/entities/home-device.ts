@@ -9,21 +9,25 @@ import { Temporal } from '../temporal.ts'
 import { hasOutlivedStaleWindow } from './types.ts'
 
 /**
- * One edge of a Home unit's `isConnected` streak, as a sync reports it.
- * `disconnected` opens the streak (the first `false`, a constructing
- * payload included); `stale` fires ONCE per streak, on the first sync
- * whose streak age exceeds {@link STALE_COMMUNICATION_HOURS} — the same
- * predicate the facade's `isAvailable` reads, evaluated here at sync
- * time where the facade evaluates it at read time, so the edge follows
- * the flip at the next sync (up to one sync interval later) — and
- * carries the streak's start; `reconnected` closes it with that start
- * and the number of disconnected syncs it spanned. A steady state
- * either way is `null`, not a member: these are edges, so a flag that
- * flaps is reported as the open/close pairs it produces.
+ * One edge of a Home unit's `isConnected` streak, as a sync reports it,
+ * with the streak's start. `disconnected` is the first `false` a wrapper
+ * reads, its constructing payload's included; `stale` fires ONCE per
+ * wrapper and streak, on the first sync whose streak age exceeds
+ * {@link STALE_COMMUNICATION_HOURS} — the same predicate the facade's
+ * `isAvailable` reads, evaluated here at sync time where the facade
+ * evaluates it at read time, so the edge follows the flip at the next
+ * sync (up to one sync interval later); `reconnected` closes the streak
+ * with the number of disconnected syncs this wrapper read of it. A
+ * wrapper built over a streak an earlier client opened reports it where
+ * it stands: `disconnected` with that start inside the window, `stale`
+ * past it, `reconnected` after no sync at all when the unit came back in
+ * between. A steady state either way is `null`, not a member: these are
+ * edges, so a flag that flaps is reported as the open/close pairs it
+ * produces.
  * @category Entities
  */
 export type HomeConnectivityTransition =
-  | { readonly kind: 'disconnected' }
+  | { readonly kind: 'disconnected'; readonly since: Temporal.PlainDateTime }
   | {
       readonly kind: 'reconnected'
       readonly since: Temporal.PlainDateTime
@@ -44,10 +48,10 @@ export type HomeConnectivityTransition =
  */
 export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
   /**
-   * The transition the constructing payload opened: `disconnected` when
-   * it read `isConnected: false`, `null` otherwise. Registry-internal
-   * like {@link HomeDevice.sync}: the registry reads it on upsert so a
-   * unit that JOINS disconnected is reported like one that flips.
+   * The edge the constructing payload crossed, `null` for a unit that
+   * joins connected over no streak. Registry-internal like
+   * {@link HomeDevice.sync}: the registry reads it on upsert so a unit
+   * that JOINS disconnected is reported like one that flips.
    */
   public readonly initialTransition: HomeConnectivityTransition | null
 
@@ -73,10 +77,10 @@ export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
 
   /**
    * First instant (UTC) since which every sync has reported the unit
-   * disconnected, or `null` while it reads connected. In-memory only: a
-   * fresh wrapper (new registry after a re-login, host restart)
-   * restarts the clock — deliberately conservative for the availability
-   * hysteresis.
+   * disconnected, or `null` while it reads connected. The wire dates
+   * nothing, so this is the client's own record: it outlives a restart
+   * of the host through the client's stored settings, and a fresh
+   * wrapper given no start opens the streak at its own first sync.
    * @returns The start of the current disconnection streak, if any.
    */
   public get disconnectedSince(): Temporal.PlainDateTime | null {
@@ -116,9 +120,9 @@ export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
 
   #disconnectedSince: Temporal.PlainDateTime | null = null
 
-  // Disconnected syncs of the current streak, so the closing line can
-  // say how many cycles the unit read `false` — and whether a streak
-  // was one flap or a day of them.
+  // Disconnected syncs this wrapper read of the current streak, so the
+  // closing line can say how many cycles the unit read `false` — and
+  // whether a streak was one flap or a day of them.
   #disconnectedSyncs = 0
 
   // The `stale` edge fires once per streak: set when it does, cleared
@@ -135,6 +139,8 @@ export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
    * @param entry.building - Identity of the `/context` building the
    * payload was sourced from.
    * @param entry.device - Wire-format device payload.
+   * @param entry.disconnectedSince - Start (UTC) of the streak an earlier
+   * client left open, when it stored one.
    * @param entry.isOwner - `true` when sourced from an owned building,
    * `false` when sourced from a guest one.
    * @param entry.type - Connection-type discriminator.
@@ -144,9 +150,11 @@ export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
     device: TData
     isOwner: boolean
     type: HomeDeviceType
+    disconnectedSince?: Temporal.PlainDateTime | undefined
   }) {
     this.#building = entry.building
     this.#data = entry.device
+    this.#disconnectedSince = entry.disconnectedSince ?? null
     this.#isOwner = entry.isOwner
     this.type = entry.type
     this.initialTransition = this.#trackConnectivity()
@@ -209,25 +217,23 @@ export class HomeDevice<TData extends HomeDeviceData = HomeDeviceData> {
     return { kind: 'reconnected', since, syncs }
   }
 
-  // Opening a streak yields `disconnected`; the first extension past
-  // the stale window yields `stale`, once — the facade's `isAvailable`
-  // flips on the same predicate, read at read time, so the edge is the
-  // next sync's reading of it, at most one sync interval behind the
-  // flip; every other extension is the steady state.
+  // The first sync past the stale window yields `stale`, once — the
+  // facade's `isAvailable` flips on the same predicate, read at read
+  // time, so the edge is the next sync's reading of it, at most one sync
+  // interval behind the flip. Inside the window the first disconnected
+  // sync yields `disconnected`, whether it opens the streak or finds the
+  // one an earlier client left; every other is the steady state.
   #extendStreak(): HomeConnectivityTransition | null {
     this.#disconnectedSyncs += 1
-    if (this.#disconnectedSince === null) {
-      this.#disconnectedSince = Temporal.Now.plainDateTimeISO('UTC')
-      return { kind: 'disconnected' }
+    this.#disconnectedSince ??= Temporal.Now.plainDateTimeISO('UTC')
+    const since = this.#disconnectedSince
+    if (!this.#hasReadStale && hasOutlivedStaleWindow(since)) {
+      this.#hasReadStale = true
+      return { kind: 'stale', since }
     }
-    if (
-      this.#hasReadStale ||
-      !hasOutlivedStaleWindow(this.#disconnectedSince)
-    ) {
-      return null
-    }
-    this.#hasReadStale = true
-    return { kind: 'stale', since: this.#disconnectedSince }
+    return this.#disconnectedSyncs === 1
+      ? { kind: 'disconnected', since }
+      : null
   }
 
   // A connected sync resets the streak; a disconnected one only stamps
