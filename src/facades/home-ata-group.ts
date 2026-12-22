@@ -1,4 +1,8 @@
-import type { ClassicGroupState, HomeAtaValues } from '../types/index.ts'
+import type {
+  ClassicGroupState,
+  ClassicListDeviceDataAta,
+  HomeAtaValues,
+} from '../types/index.ts'
 import {
   type ClassicFanSpeed as ClassicFanSpeedType,
   type ClassicNonSilentFanSpeed,
@@ -77,10 +81,41 @@ export const toClassicAtaGroupState = (
 })
 
 /**
+ * Projects a Classic ATA unit's listed values onto the group state (a unit
+ * is a group of one). A silent or unset fan speed reads as `null`: a group
+ * cannot hold silent.
+ * @param data - The unit's values, as last synced.
+ * @returns A new group state: the unit's own values are left alone.
+ */
+export const classicUnitGroupState = (
+  data: ClassicListDeviceDataAta,
+): ClassicGroupState => ({
+  FanSpeed: toGroupFanSpeed(data.FanSpeed),
+  OperationMode: data.OperationMode,
+  Power: data.Power,
+  SetTemperature: data.SetTemperature,
+  VaneHorizontalDirection: data.VaneHorizontalDirection,
+  VaneVerticalDirection: data.VaneVerticalDirection,
+})
+
+/**
+ * Projects a Classic zone's ATA members onto their group states, from the
+ * synced list data.
+ * @param devices - The zone's member devices (non-ATA members are
+ * dropped — the group contract covers ATA members only).
+ * @returns One state per kept member, in member order.
+ */
+export const classicGroupMemberStates = (
+  devices: readonly ClassicDeviceAny[],
+): ClassicGroupState[] =>
+  devices
+    .filter((device) => isClassicDeviceOfType(device, ClassicDeviceType.Ata))
+    .map(({ data }) => classicUnitGroupState(data))
+
+/**
  * Folds several members' group states into one, per field: the shared value
- * when every member agrees, `null` otherwise — the same divergence marker
- * the Classic group endpoint reports for its zones (consumers already read
- * a null operation mode as the MIXED sentinel).
+ * when every member agrees, `null` otherwise — the MIXED sentinel consumers
+ * already read off a null operation mode.
  * @param states - One projected group state per member device.
  * @returns The aggregated group state; all-null when `states` is empty.
  */

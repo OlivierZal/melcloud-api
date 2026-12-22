@@ -315,7 +315,8 @@ export interface ClassicFacade extends Identifiable {
  */
 export interface ClassicZoneFacade extends ClassicFacade {
   /**
-   * Get the current group state for all ATA devices.
+   * The group state of the zone's ATA units, as last synced: the shared
+   * value where they agree, `null` where they differ — no wire call.
    */
   readonly getGroup: () => Promise<Result<ClassicGroupState>>
   /**

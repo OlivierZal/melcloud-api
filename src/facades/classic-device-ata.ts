@@ -21,7 +21,10 @@ import type { ClassicEnergyReportExtract } from './classic-types.ts'
 import { ataTemperatureStep, toAtaSetpoint } from './ata-setpoint.ts'
 import { BaseDeviceFacade, makeEnergyExtract } from './classic-base-device.ts'
 import { classicAtaFlags } from './classic-flags.ts'
-import { classicGroupMemberModes, toGroupFanSpeed } from './home-ata-group.ts'
+import {
+  classicGroupMemberModes,
+  classicUnitGroupState,
+} from './home-ata-group.ts'
 
 // Group-state keys map onto the per-device update tags (`FanSpeed` →
 // `SetFanSpeed`, the vane directions lose their `Direction` suffix); the
@@ -117,14 +120,7 @@ export class ClassicDeviceAtaFacade extends BaseDeviceFacade<
    */
   public async getGroup(): Promise<Result<ClassicGroupState>> {
     const { data } = await resolved(this)
-    return ok({
-      FanSpeed: toGroupFanSpeed(data.FanSpeed),
-      OperationMode: data.OperationMode,
-      Power: data.Power,
-      SetTemperature: data.SetTemperature,
-      VaneHorizontalDirection: data.VaneHorizontalDirection,
-      VaneVerticalDirection: data.VaneVerticalDirection,
-    })
+    return ok(classicUnitGroupState(data))
   }
 
   /**

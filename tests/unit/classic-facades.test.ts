@@ -65,8 +65,6 @@ import {
 } from '../classic-fixtures.ts'
 import { matchObject, okValue } from '../helpers.ts'
 
-type DeviceModelAta = ClassicDevice<typeof ClassicDeviceType.Ata>
-
 const createRegistry = (): ClassicRegistry =>
   populatedClassicRegistry({
     areas: [classicAreaData()],
@@ -459,42 +457,34 @@ describe('facade write methods refresh registry', () => {
 })
 
 describe('building facade group', () => {
-  it('calls getGroup', async () => {
+  // Every zone kind reads its own units, and asks MELCloud nothing: its
+  // group endpoint fails for some buildings whose units it lists well.
+  it.each([
+    { create: createBuildingFacade, kind: 'building' },
+    { create: createFloorFacade, kind: 'floor' },
+    { create: createAreaFacade, kind: 'area' },
+  ])(
+    'reads the group of a $kind off its units, with no request',
+    async ({ create }) => {
+      const { api, facade } = create()
+
+      await expect(facade.getGroup()).resolves.toMatchObject({
+        ok: true,
+        value: { OperationMode: ClassicOperationMode.heat, Power: true },
+      })
+      expect(api.getGroup).not.toHaveBeenCalled()
+    },
+  )
+
+  // A member's snapshot is the body of its next write: what a read hands
+  // out is the caller's own.
+  it('hands out a state of its own', async () => {
     const { facade } = createBuildingFacade()
-    const value = okValue(await facade.getGroup())
+    const first = okValue(await facade.getGroup())
+    const second = okValue(await facade.getGroup())
 
-    expect(value).toHaveProperty('Power')
-  })
-
-  // The group state is MELCloud's state for the GROUP, and a member's
-  // snapshot is the body of its next write: a read must not write the
-  // group's mode into a member that differs from it.
-  it('leaves the member snapshots alone', async () => {
-    const { facade, registry } = createBuildingFacade({
-      getGroup: vi
-        .fn<ClassicAPIAdapter['getGroup']>()
-        .mockResolvedValue(
-          ok(
-            cast({
-              Data: {
-                Group: {
-                  State: {
-                    OperationMode: ClassicOperationMode.auto,
-                    Power: true,
-                  },
-                },
-              },
-            }),
-          ),
-        ),
-    })
-    const device = mock<DeviceModelAta>(
-      cast(defined(registry.devices.getById(1000))),
-    )
-
-    await facade.getGroup()
-
-    expect(device.data.OperationMode).toBe(ClassicOperationMode.heat)
+    expect(second).toStrictEqual(first)
+    expect(second).not.toBe(first)
   })
 
   it('calls updateGroupState', async () => {
@@ -1727,7 +1717,9 @@ describe('base device facade tiles', () => {
     const otherDevice = defined(registry.devices.getById(1001))
     assertClassicDeviceType(otherDevice, ClassicDeviceType.Atw)
     const value = okValue(
-      await facade.getTiles(mock<DeviceModelAta>(cast(otherDevice))),
+      await facade.getTiles(
+        mock<ClassicDevice<typeof ClassicDeviceType.Ata>>(cast(otherDevice)),
+      ),
     )
 
     expect(value).toHaveProperty('Tiles')

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [63.1.0] - 2026-12-22
+
+### Fixed
+
+- **A MELCloud Classic zone whose group MELCloud cannot answer is read all the same.** `getGroup()` on a building, a floor or an area asked MELCloud for the state of the group (`/Group/Get`). That request fails for some buildings whose units the device listing gives well, and it answered no value at all for a group of mixed setpoints, so a host had nothing to show for a zone while each of its units was read.
+
+### Changed
+
+- `getGroup()` on a MELCloud Classic building, floor or area now reads the zone's air-to-air units, as the registry holds them, and sends no request. It is the read a MELCloud Home building has always made: the shared value where the units agree, `null` where they differ. The signature is unchanged. Two things to know. The state is as fresh as the last sync, or the last write: a host that lets its user ask for a refresh should sync, then read. And it says what the units hold, which can differ from the state MELCloud kept for the group.
+- `ClassicAPI.getGroup()` still sends the request itself, and nothing in this package calls it any more.
+
 ## [63.0.0] - 2026-12-21
 
 ### Fixed
@@ -1180,7 +1191,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...HEAD
+[63.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...v63.1.0
 [63.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...v63.0.0
 [62.4.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...v62.4.1
 [62.4.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.3.1...v62.4.0
