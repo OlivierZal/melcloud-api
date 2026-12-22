@@ -14,7 +14,7 @@ import {
   type TypedHomeDeviceData,
   HomeRegistry,
 } from '../entities/home-registry.ts'
-import { STALE_COMMUNICATION_HOURS } from '../entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../entities/types.ts'
 import {
   AuthenticationThrottledError,
   EntityNotFoundError,
@@ -88,7 +88,7 @@ const toRenewalPause = (
 }
 // The stale window as the connectivity lines spell it, from the one
 // constant the facade's `isAvailable` reads.
-const STALE_WINDOW = `${String(STALE_COMMUNICATION_HOURS)} h`
+const STALE_WINDOW = `${String(STALE_DISCONNECTION_HOURS)} h`
 
 // A unit is named by TYPE and ID only, on every line: the display name
 // is user-entered personal data and never reaches a log.
@@ -347,8 +347,8 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
 
   // Since when each unit that reads disconnected has (`''` when none
   // does). Stored because the listing dates nothing: a client that
-  // started over would count the day again, and a unit cut off for a
-  // week would read available all through it.
+  // started over would count the wait again, and a unit cut off for a
+  // week would read available all through it, dated from that start.
   @setting
   private accessor disconnections = ''
 
@@ -1161,9 +1161,9 @@ export class HomeAPI extends BaseAPI implements HomeAPIAdapter {
   // read at the next sync, so the line trails the flip by at most one
   // sync interval (about a minute at Home's default cadence) and a
   // diagnostic report can DATE a greyed tile — and one when it closes.
-  // No reminder and no coalescing by design: the flag's negative side
-  // is unproven (live-probed 12/12 `true` on healthy units; a `false`
-  // has never been witnessed on one), so if it flaps minute to minute
+  // No reminder and no coalescing by design: whether the flag ever
+  // reads `false` on a healthy unit is not known (12/12 `true` on the
+  // ones probed), so if it flaps minute to minute
   // the open/close pairs ARE the finding a report must show, and at
   // Home's one-minute cadence that is still two lines per flap, never a
   // line per fetch (the 59.1.0/59.2.0 storms were lines per fetch).

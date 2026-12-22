@@ -97,10 +97,10 @@ describe('home device ata facade', () => {
       expect(facade.isAvailable).toBe(true)
     })
 
-    it('reports the unit unavailable after a day of continuous disconnection, then clears on reconnect', () => {
+    it('reports the unit unavailable after an hour of continuous disconnection, then clears on reconnect', () => {
       const device = homeDevice({ id: 'device-1', isConnected: false })
       const facade = new HomeDeviceAtaFacade(createMockHomeApi(), device)
-      const later = Temporal.Now.plainDateTimeISO('UTC').add({ hours: 25 })
+      const later = Temporal.Now.plainDateTimeISO('UTC').add({ minutes: 61 })
       const spy = vi
         .spyOn(Temporal.Now, 'plainDateTimeISO')
         .mockReturnValue(later)

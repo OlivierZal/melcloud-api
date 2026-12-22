@@ -15,7 +15,7 @@ import type {
   HomeContext,
 } from '../../src/types/index.ts'
 import { ClassicDeviceType, HomeDeviceType } from '../../src/constants.ts'
-import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../../src/entities/types.ts'
 import { RateLimitError } from '../../src/errors/index.ts'
 import { ClassicFacadeManager } from '../../src/facades/classic-manager.ts'
 import { HomeFacadeManager } from '../../src/facades/home-manager.ts'
@@ -631,10 +631,10 @@ describe('api lifecycle', () => {
     })
 
     // The listing dates nothing: a unit that has lost its link reads
-    // `isConnected: false` and no more, so the day is counted from what
+    // `isConnected: false` and no more, so the wait is counted from what
     // this host has seen, and a host restarts for reasons that have
     // nothing to do with the unit.
-    it('reads a unit cut off for more than a day as unavailable from the first sync after a restart', async () => {
+    it('reads a unit cut off for longer than the wait as unavailable from the first sync after a restart', async () => {
       vi.useRealTimers()
       mockRequest.mockReset()
       const { settingManager } = createSettingStore({
@@ -675,7 +675,7 @@ describe('api lifecycle', () => {
         await expect(readAfterStart()).resolves.toBe(true)
 
         clock.mockReturnValue(
-          start.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 }),
+          start.add({ hours: STALE_DISCONNECTION_HOURS, minutes: 1 }),
         )
 
         await expect(readAfterStart()).resolves.toBe(false)

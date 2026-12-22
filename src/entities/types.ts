@@ -1,21 +1,32 @@
 import { Temporal } from '../temporal.ts'
 
 /**
- * Hours of continuous negative signal before a device facade reports
- * `isAvailable: false` — day-scale on BOTH dialects by design: Classic's
- * `LastTimeStamp` is building-local wall clock (±14 h of worldwide skew)
- * and its `Offline` flag is a ~2-4 min staleness boolean that flaps on
- * healthy units (live-probed 2026-07-28), while Home's `isConnected` has
- * a live-probed positive side but an unproven negative one — a
- * persistence window this wide turns any Classic-style tight-threshold
- * boolean harmless.
+ * Hours of silence before a Classic unit reads `isAvailable: false`.
+ * Day-scale by design: the listing's `LastTimeStamp` is building-local
+ * wall clock (±14 h of worldwide skew) and its `Offline` flag is a
+ * ~2-4 min staleness boolean that flaps on healthy units (live-probed
+ * 2026-07-28), so nothing finer can be told apart.
  * @category Entities
  */
 export const STALE_COMMUNICATION_HOURS = 24
 
 /**
+ * Hours of continuous disconnection before a Home unit reads
+ * `isAvailable: false`. `isConnected` is MELCloud's own verdict, the one
+ * its app shows a unit offline by, so there is no clock to allow for:
+ * the hour is there for what comes back by itself, a router that
+ * restarts, and for a flag that would flap on a healthy unit, which has
+ * neither been seen nor been ruled out.
+ * @category Entities
+ */
+export const STALE_DISCONNECTION_HOURS = 1
+
+const hasOutlived = (since: Temporal.PlainDateTime, hours: number): boolean =>
+  Temporal.Now.plainDateTimeISO('UTC').since(since).total('hours') > hours
+
+/**
  * Whether a disconnection streak that opened at `since` has outlived
- * {@link STALE_COMMUNICATION_HOURS}: the ONE predicate behind Home's
+ * {@link STALE_DISCONNECTION_HOURS}: the ONE predicate behind Home's
  * `isAvailable` and its `stale` connectivity transition, so the facade
  * and the entity read the same clock against the same threshold: the
  * facade on every read, the entity on every sync, so the transition
@@ -25,9 +36,7 @@ export const STALE_COMMUNICATION_HOURS = 24
  */
 export const hasOutlivedStaleWindow = (
   since: Temporal.PlainDateTime,
-): boolean =>
-  Temporal.Now.plainDateTimeISO('UTC').since(since).total('hours') >
-  STALE_COMMUNICATION_HOURS
+): boolean => hasOutlived(since, STALE_DISCONNECTION_HOURS)
 
 /**
  * What a Classic unit's listing stamp says of its silence, three ways:
@@ -43,7 +52,10 @@ export const readCommunicationSilence = (
   lastTimestamp: string,
 ): boolean | null => {
   try {
-    return hasOutlivedStaleWindow(Temporal.PlainDateTime.from(lastTimestamp))
+    return hasOutlived(
+      Temporal.PlainDateTime.from(lastTimestamp),
+      STALE_COMMUNICATION_HOURS,
+    )
   } catch {
     return null
   }

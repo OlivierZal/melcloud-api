@@ -26,4 +26,5 @@ export {
   hasStoppedCommunicating,
   readCommunicationSilence,
   STALE_COMMUNICATION_HOURS,
+  STALE_DISCONNECTION_HOURS,
 } from './types.ts'

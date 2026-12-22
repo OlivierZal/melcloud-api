@@ -6,7 +6,7 @@ import {
   type TypedHomeDeviceData,
   HomeRegistry,
 } from '../../src/entities/home-registry.ts'
-import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../../src/entities/types.ts'
 import { Temporal } from '../../src/temporal.ts'
 import {
   homeBuildingRef,
@@ -25,7 +25,7 @@ const atwReading = (isConnected: boolean): TypedHomeDeviceData =>
 const pastStaleWindow = (
   since: Temporal.PlainDateTime,
 ): Temporal.PlainDateTime =>
-  since.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 })
+  since.add({ hours: STALE_DISCONNECTION_HOURS, minutes: 1 })
 
 describe('home device registry', () => {
   it('should sync new devices', () => {

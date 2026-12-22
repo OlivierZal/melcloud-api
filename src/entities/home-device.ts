@@ -13,7 +13,7 @@ import { hasOutlivedStaleWindow } from './types.ts'
  * with the streak's start. `disconnected` is the first `false` a wrapper
  * reads, its constructing payload's included; `stale` fires ONCE per
  * wrapper and streak, on the first sync whose streak age exceeds
- * {@link STALE_COMMUNICATION_HOURS} — the same predicate the facade's
+ * {@link STALE_DISCONNECTION_HOURS} — the same predicate the facade's
  * `isAvailable` reads, evaluated here at sync time where the facade
  * evaluates it at read time, so the edge follows the flip at the next
  * sync (up to one sync interval later); `reconnected` closes the streak

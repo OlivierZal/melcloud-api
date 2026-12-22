@@ -635,7 +635,8 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   07:35 UTC in a UTC+2 building): worldwide skew reaches ±14 h, so only
   day-scale thresholds are safe. The device facades encapsulate this as
   the cross-dialect `isAvailable` contract (Classic: 24 h staleness;
-  Home: the `/context` `isConnected` flag) — consumers must never map
+  Home: an hour of the `/context` `isConnected` flag reading `false`) —
+  consumers must never map
   the raw `Offline` flag to anything (com.melcloud #1479/#1481).
 - Classic communication lines are EDGES too (62.3.0), the twin of the
   Home connectivity lines below. A com.melcloud report of 2026-11-23
@@ -1150,7 +1151,7 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   only availability signal a Home unit has is the `/context`
   `isConnected` boolean, tracked as a streak (its start stored, the next
   bullet) that
-  `isAvailable` reads against `STALE_COMMUNICATION_HOURS`; until 59.3.0
+  `isAvailable` reads against `STALE_DISCONNECTION_HOURS`; until 59.3.0
   nothing wrote a line when the flag flipped or the window closed, so a
   report could not date a Homey "unavailable". `HomeDevice.sync` answers
   the edge a sync crosses (`disconnected` on the first `false`, `stale`
@@ -1170,9 +1171,9 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   still wins (the order is load-bearing — never "drop repeats") and the
   unit is synced once; the buildings `fetch()` returns stay
   wire-verbatim, a cross-listed unit under both. No reminder and no
-  coalescing, unlike the drift streak above: the flag's negative side
-  is unproven (live-probed 12/12 `true` on healthy units; a `false` has
-  never been witnessed on one), so if it flaps the open/close pairs ARE
+  coalescing, unlike the drift streak above: whether a healthy unit ever
+  reads `false` is not known (12/12 `true` on the ones probed), so if the
+  flag flaps the open/close pairs ARE
   the finding a report must show, and at the one-minute cadence that is
   two lines per flap, never a line per fetch. The unit is named by TYPE
   and ID only — `givenDisplayName` and every other user-entered string
@@ -1188,10 +1189,33 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   flag, from the wider ATW strict schema (a drifting ATW entry is
   salvaged out of the registry — pruned, not offline — which the named
   drift line now tells apart) or from the Homey itself.
+- Home waits an HOUR before a unit reads unavailable, Classic a day
+  (63.3.0, the owner's word of 2026-12-22). Both waited 24 h from July
+  2026 on, for two reasons that are not one. Classic's is the clock:
+  `LastTimeStamp` is the building's own wall time, so nothing finer than
+  a day can be told from a time zone. Home's was that nobody had seen
+  `isConnected` read `false`. It has been seen: one air-to-air unit whose
+  link was down read `false` at every sync for 4 h 52 min, one a minute
+  and a restart of the host included (2026-12-22), while the MELCloud
+  Home app showed it offline and Homey showed it available, taking
+  orders that nobody received. The flag is MELCloud's own verdict and
+  needs no clock; the hour is what is left of the caution, and a router
+  that restarts comes back inside it. The two constants are two on
+  purpose (`STALE_COMMUNICATION_HOURS`, `STALE_DISCONNECTION_HOURS`), and
+  `tests/contracts/is-available.test.ts` states each leg's wait. NOT
+  known: whether a healthy unit ever reads `false`, and for how long; the
+  public record has the question and no answer (andrew-blake/melcloudhome,
+  issue 440). Nothing was watched on an air-to-water unit, and the one
+  report there is, the Ecodan of 2026-10-02 shown offline for hours, was
+  never compared with the MELCloud Home app: under the day, its tile
+  meant more than 24 h of `false` each time, and it reads offline sooner
+  and for longer now. A report of a unit greyed while that app shows it
+  online is what would bring a longer wait back, for its type.
 - The START of a Home disconnection streak is stored (63.2.0, the
   `disconnections` setting), because the wire dates nothing. It lived in
   memory until then, so a host that restarted read a unit cut off for
-  days as available for 24 h more: seen red end to end, two clients over
+  days as available for the whole wait again, 24 h then: seen red end to
+  end, two clients over
   one store (`tests/integration/api-lifecycle.test.ts`). The old comment
   called starting over "deliberately conservative". What the window
   protects from is a flag that flaps, and a stored start takes no risk

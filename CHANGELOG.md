@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [63.3.0] - 2026-12-22
+
+### Added
+
+- `STALE_DISCONNECTION_HOURS`: how long a MELCloud Home unit may be cut off before it reads unavailable.
+
+### Changed
+
+- **A MELCloud Home unit reads unavailable after an hour without its link, no longer after a day.** `isAvailable` waited 24 h on both accounts. MELCloud Classic needs them, its listing stamping the last contact with each unit on the building's own clock, and keeps them (`STALE_COMMUNICATION_HOURS`). MELCloud Home says itself that a unit has lost its link; the day was there because that flag had never been seen to say so. It has now: a unit whose link was down read `isConnected: false` without a break for the hours it was watched, while the MELCloud Home app showed it offline and this library available. The hour lets a router restart pass. The log lines that date a disconnection follow: the line of a unit that reads unavailable comes after an hour too.
+
 ## [63.2.0] - 2026-12-22
 
 ### Fixed
@@ -1203,7 +1213,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...HEAD
+[63.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...v63.3.0
 [63.2.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...v63.2.0
 [63.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...v63.1.0
 [63.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...v63.0.0

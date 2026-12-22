@@ -178,10 +178,9 @@ export abstract class HomeBaseDeviceFacade<TData extends HomeDeviceData>
    * means the wifi adapter lost its link to the cloud: writes are
    * accepted but never delivered, and readings go stale. The
    * `/context` `isConnected` flag only counts once it has read `false`
-   * for a full day: its negative side is unproven, and the persistence
-   * window makes a Classic-`Offline`-style tight-threshold boolean
-   * harmless (such a flag never stays `false` through a report cycle).
-   * @returns `false` after a day of continuous disconnection.
+   * for an hour without a break ({@link STALE_DISCONNECTION_HOURS}), so
+   * that a router restart, or a flag that flapped, greys nothing.
+   * @returns `false` after an hour of continuous disconnection.
    */
   public get isAvailable(): boolean {
     const { disconnectedSince } = this.model
@@ -194,10 +193,12 @@ export abstract class HomeBaseDeviceFacade<TData extends HomeDeviceData>
    * The RAW `/context` `isConnected` flag, as the wire read it on the
    * latest sync — exposed for comparison with what the official app
    * shows, never as availability. Its positive side is live-probed
-   * (12/12 `true` on healthy units); its negative side is unproven, and
-   * a flag that flapped would grey a tile on every flap, which is why
-   * {@link isAvailable} — the contract consumers must act on — only
-   * flips after a day of continuous `false`. Independent of the streak:
+   * (12/12 `true` on healthy units) and a real outage was read `false`
+   * throughout (2026-12-22, one unit); that a healthy unit never reads
+   * `false` is not known, and a flag that flapped would grey a tile on
+   * every flap, which is why {@link isAvailable} — the contract
+   * consumers must act on — only flips after an hour of continuous
+   * `false`. Independent of the streak:
    * a unit one minute into a disconnection reads `isConnected: false`
    * and `isAvailable: true` at once.
    * @returns The wire flag, verbatim.
