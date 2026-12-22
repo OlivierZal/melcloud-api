@@ -9,11 +9,14 @@ import type {
   ClassicBuildingFacade,
   ClassicDeviceFacade,
 } from '../../src/facades/classic-types.ts'
+import type { ClassicSetDeviceData } from '../../src/types/index.ts'
 import { ClassicAPI } from '../../src/api/classic.ts'
 import { ClassicDeviceType } from '../../src/constants.ts'
+import { readAnsweredSilence } from '../../src/entities/index.ts'
 import { NoChangesError } from '../../src/errors/index.ts'
 import { ClassicFacadeManager } from '../../src/facades/classic-manager.ts'
 import { type HttpRequestConfig, HttpClient } from '../../src/http/index.ts'
+import { Temporal } from '../../src/temporal.ts'
 import {
   assertClassicDeviceType,
   CLASSIC_LIST_PATH,
@@ -140,6 +143,35 @@ const facades = async (): Promise<{
   }
 }
 
+const writeSetpoint = async (): Promise<{
+  answer: ClassicSetDeviceData<typeof ClassicDeviceType.Ata>
+  unit: ClassicDeviceFacade<typeof ClassicDeviceType.Ata>
+}> => {
+  const { unit } = await facades()
+  return {
+    answer: await unit.updateValues({ SetTemperature: SYNCED_SETPOINT + 1 }),
+    unit,
+  }
+}
+
+const minutesAgo = (minutes: number): string =>
+  Temporal.Now.plainDateTimeISO('UTC').subtract({ minutes }).toString()
+
+const answerTo = async (
+  lastCommunication: string | undefined,
+): ReturnType<typeof writeSetpoint> => {
+  stageClassicWire(requestSpy, {
+    login: () => classicLoginResponse(),
+    rest: (config) =>
+      mockHttpResponse(
+        config.url === DEVICE_WRITE_PATH
+          ? { EffectiveFlags: 0, LastCommunication: lastCommunication }
+          : answer(config),
+      ),
+  })
+  return writeSetpoint()
+}
+
 describe('a MELCloud Classic write on the wire', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -228,6 +260,45 @@ describe('a MELCloud Classic write on the wire', () => {
     expect(unit.data).toMatchObject({
       FanSpeed: SYNCED_FAN_SPEED,
       SetTemperature: ANSWERED_SETPOINT,
+    })
+  })
+
+  // The answer also dates the unit's last communication, on the UTC
+  // clock, where the listing stamps it on the building's own. MELCloud
+  // takes an order for a unit it has lost and answers it `200`: a user
+  // pressed seven times on a unit silent since the day before, and nothing
+  // told them (com.melcloud report 7f7e077c, 2026-12-20).
+  describe('an order for a unit MELCloud has lost', () => {
+    it('is answered like any other, with the date it was last heard from', async () => {
+      const lastCommunication = minutesAgo(61)
+
+      const { answer: answered, unit } = await answerTo(lastCommunication)
+
+      expect(readAnsweredSilence(answered)?.toString()).toBe(lastCommunication)
+      expect(unit.isAvailable).toBe(true)
+    })
+
+    // `Offline` is true on healthy units too, so the date alone judges.
+    it.each([
+      { label: 'a minute ago', minutes: 1 },
+      { label: 'just under an hour ago', minutes: 59 },
+    ])('says nothing of a unit heard from $label', async ({ minutes }) => {
+      const { answer: answered } = await answerTo(minutesAgo(minutes))
+
+      expect(readAnsweredSilence(answered)).toBeNull()
+    })
+
+    it.each([
+      { label: 'no readable date', lastCommunication: 'not a date' },
+      { label: 'no date at all', lastCommunication: undefined },
+      {
+        label: 'the year-one marker',
+        lastCommunication: '0001-01-01T00:00:00',
+      },
+    ])('says nothing from $label', async ({ lastCommunication }) => {
+      const { answer: answered } = await answerTo(lastCommunication)
+
+      expect(readAnsweredSilence(answered)).toBeNull()
     })
   })
 

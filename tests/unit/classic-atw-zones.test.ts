@@ -94,13 +94,13 @@ describe('atw device facade zone 1', () => {
     )
   })
 
-  it('returns defrost when device is defrosting and zone is not idle', () => {
+  it('reads the freeze stat when the device is on it and the zone is not idle', () => {
     const facade = createFacade(
-      createAtwData({ OperationMode: ClassicOperationModeState.defrost }),
+      createAtwData({ OperationMode: ClassicOperationModeState.freezeStat }),
     )
 
     expect(facade.zone1.operationalState).toBe(
-      ClassicOperationModeStateZone.defrost,
+      ClassicOperationModeStateZone.freezeStat,
     )
   })
 
@@ -230,7 +230,7 @@ describe('atw device facade operational state', () => {
   // the six wire numbers map onto the cross-dialect vocabulary.
   it.each([
     [ClassicOperationModeState.cooling, HomeAtwOperationalState.cooling],
-    [ClassicOperationModeState.defrost, HomeAtwOperationalState.defrost],
+    [ClassicOperationModeState.freezeStat, HomeAtwOperationalState.freezeStat],
     [ClassicOperationModeState.dhw, HomeAtwOperationalState.dhw],
     [ClassicOperationModeState.heating, HomeAtwOperationalState.heating],
     [ClassicOperationModeState.idle, HomeAtwOperationalState.idle],

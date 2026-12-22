@@ -108,6 +108,15 @@ const createBuildingFacade = (
     apiOverrides,
   )
 
+// What a facade asked of the API client, whatever the member: a read that
+// answers from the registry asks nothing.
+const calledMembers = (api: object): string[] =>
+  Object.entries(api)
+    .filter(
+      ([, member]) => vi.isMockFunction(member) && member.mock.calls.length > 0,
+    )
+    .map(([name]) => name)
+
 const createFloorFacade = (): FacadeContext<ClassicFloorFacade> =>
   buildFacade(ClassicFloorFacade, (registry) =>
     defined(registry.floors.getById(10)),
@@ -472,7 +481,7 @@ describe('building facade group', () => {
         ok: true,
         value: { OperationMode: ClassicOperationMode.heat, Power: true },
       })
-      expect(api.getGroup).not.toHaveBeenCalled()
+      expect(calledMembers(api)).toStrictEqual([])
     },
   )
 

@@ -16,8 +16,6 @@ import type {
   ClassicFrostProtectionPostData,
   ClassicGetDeviceData,
   ClassicGetDeviceDataParams,
-  ClassicGetGroupData,
-  ClassicGetGroupPostData,
   ClassicHolidayModeData,
   ClassicHolidayModePostData,
   ClassicOperationModeLogData,
@@ -103,12 +101,6 @@ export interface ClassicAPIAdapter extends BaseAPIAdapter {
   readonly getFrostProtection: (options: {
     params: ClassicSettingsParams
   }) => Promise<Result<ClassicFrostProtectionData>>
-  /**
-   * Fetch ATA device group state. ATA only.
-   */
-  readonly getGroup: (options: {
-    postData: ClassicGetGroupPostData
-  }) => Promise<Result<ClassicGetGroupData>>
   /**
    * Get holiday mode settings for a building, floor, area, or device.
    */

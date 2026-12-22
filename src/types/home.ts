@@ -121,16 +121,15 @@ export interface HomeAtwDeviceData extends HomeDeviceCommonData {
 
 /**
  * Top-level FTC operation mode reported by the `OperationMode` device
- * setting. Live-captured values so far: `Cooling`, `LegionellaPrevention`
- * and `Stop`; the other
- * members mirror the states the MELCloud Home app surfaces. Firmware
+ * setting: the values captured on live units, and `Idle`, never seen. None
+ * tells a defrost cycle, which MELCloud Home reports nowhere. Firmware
  * revisions may expose further strings, so consumers should treat unknown
  * values as unmapped rather than fail.
  * @category Types
  */
 export type HomeAtwOperationMode =
   | 'Cooling'
-  | 'Defrost'
+  | 'FreezeStat'
   | 'Heating'
   | 'HotWater'
   | 'Idle'

@@ -52,13 +52,13 @@ const hotWaterStateFromOperationMode: Partial<
   LegionellaPrevention: ClassicOperationModeStateHotWater.legionellaPrevention,
 }
 
-// FTC `OperationMode` normalized to the Classic state vocabulary; `Stop`
-// reads idle and unknown firmware strings read `null` (no state).
+// FTC `OperationMode` normalized to the cross-dialect state vocabulary;
+// `Stop` reads idle and unknown firmware strings read `null` (no state).
 const operationalStateFromOperationMode: Partial<
   Record<string, HomeAtwOperationalState>
 > = {
   Cooling: HomeAtwOperationalState.cooling,
-  Defrost: HomeAtwOperationalState.defrost,
+  FreezeStat: HomeAtwOperationalState.freezeStat,
   Heating: HomeAtwOperationalState.heating,
   HotWater: HomeAtwOperationalState.dhw,
   Idle: HomeAtwOperationalState.idle,
@@ -75,7 +75,7 @@ const zoneStateFromOperationMode: Partial<
   Record<string, ClassicOperationModeStateZone>
 > = {
   Cooling: ClassicOperationModeStateZone.cooling,
-  Defrost: ClassicOperationModeStateZone.defrost,
+  FreezeStat: ClassicOperationModeStateZone.freezeStat,
   Heating: ClassicOperationModeStateZone.heating,
 }
 
@@ -178,7 +178,7 @@ export class HomeDeviceAtwFacade extends HomeBaseDeviceFacade<HomeAtwDeviceData>
 
   /**
    * Zone-1 derived operational state: the top-level {@link operationMode}
-   * projected onto the zone (`Heating`/`Cooling`/`Defrost` map through,
+   * projected onto the zone (`Heating`/`Cooling`/`FreezeStat` map through,
    * everything else — hot water, legionella, stop, unknown — reads
    * `idle`), matching what the MELCloud Home app displays. The Classic
    * flag refinements (`Idle{Zone}`, `Prohibit*`) do not exist on the
@@ -233,9 +233,10 @@ export class HomeDeviceAtwFacade extends HomeBaseDeviceFacade<HomeAtwDeviceData>
 
   /**
    * Outdoor temperature reported by the FTC, in degrees Celsius.
-   * @returns Degrees Celsius as measured at the outdoor unit.
+   * @returns Degrees Celsius as measured at the outdoor unit, `null` when
+   * it reports none.
    */
-  public get outdoorTemperature(): number {
+  public get outdoorTemperature(): number | null {
     return this.settingNumber('OutdoorTemperature')
   }
 
@@ -249,14 +250,16 @@ export class HomeDeviceAtwFacade extends HomeBaseDeviceFacade<HomeAtwDeviceData>
 
   /**
    * Last-reported zone-1 room temperature in degrees Celsius.
-   * @returns Degrees Celsius for the zone-1 thermostat.
+   * @returns Degrees Celsius for the zone-1 thermostat, `null` when it
+   * reports none.
    */
-  public get roomTemperatureZone1(): number {
+  public get roomTemperatureZone1(): number | null {
     return this.settingNumber('RoomTemperatureZone1')
   }
 
   /**
-   * Last-reported zone-2 room temperature, or `null` for single-zone units.
+   * Last-reported zone-2 room temperature, or `null` for single-zone units
+   * and for a thermostat that reports none.
    * @returns The room temperature, or `null`.
    */
   public get roomTemperatureZone2(): number | null {
@@ -265,22 +268,23 @@ export class HomeDeviceAtwFacade extends HomeBaseDeviceFacade<HomeAtwDeviceData>
 
   /**
    * Configured tank-water target temperature in degrees Celsius.
-   * @returns The setpoint.
+   * @returns The setpoint, `null` when the unit reports none.
    */
-  public get setTankWaterTemperature(): number {
+  public get setTankWaterTemperature(): number | null {
     return this.settingNumber('SetTankWaterTemperature')
   }
 
   /**
    * Configured zone-1 target temperature in degrees Celsius.
-   * @returns The setpoint.
+   * @returns The setpoint, `null` when the unit reports none.
    */
-  public get setTemperatureZone1(): number {
+  public get setTemperatureZone1(): number | null {
     return this.settingNumber('SetTemperatureZone1')
   }
 
   /**
-   * Configured zone-2 target temperature, or `null` for single-zone units.
+   * Configured zone-2 target temperature, or `null` for single-zone units
+   * and for a unit that reports none.
    * @returns The setpoint, or `null`.
    */
   public get setTemperatureZone2(): number | null {
@@ -289,9 +293,10 @@ export class HomeDeviceAtwFacade extends HomeBaseDeviceFacade<HomeAtwDeviceData>
 
   /**
    * Last-reported tank water temperature in degrees Celsius.
-   * @returns Degrees Celsius of the domestic hot-water tank.
+   * @returns Degrees Celsius of the domestic hot-water tank, `null` when
+   * the unit reports none.
    */
-  public get tankWaterTemperature(): number {
+  public get tankWaterTemperature(): number | null {
     return this.settingNumber('TankWaterTemperature')
   }
 

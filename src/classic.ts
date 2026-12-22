@@ -53,8 +53,6 @@ export {
   type ClassicFrostProtectionPostData as FrostProtectionPostData,
   type ClassicGetDeviceData as GetDeviceData,
   type ClassicGetDeviceDataParams as GetDeviceDataParams,
-  type ClassicGetGroupData as GetGroupData,
-  type ClassicGetGroupPostData as GetGroupPostData,
   type ClassicGroupState as GroupState,
   type ClassicHolidayModeData as HolidayModeData,
   type ClassicHolidayModeLocation as HolidayModeLocation,

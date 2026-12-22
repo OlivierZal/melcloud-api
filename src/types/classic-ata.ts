@@ -42,31 +42,6 @@ export interface ClassicEnergyDataAta {
 }
 
 /**
- * Wire-format response from `Group/Get` — current ATA group specification and
- * applied state.
- * @category Types
- */
-export interface ClassicGetGroupData {
-  readonly Data: {
-    readonly Group: {
-      readonly Specification: Required<ClassicSetGroupPostData['Specification']>
-      readonly State: Required<ClassicSetGroupPostData['State']>
-    }
-  }
-}
-
-/**
- * POST body for `Group/Get` — identifies which zone (building, floor, or area)
- * the group covers.
- * @category Types
- */
-export interface ClassicGetGroupPostData {
-  readonly AreaID?: ClassicAreaID | null
-  readonly BuildingID?: ClassicBuildingID | null
-  readonly FloorID?: ClassicFloorID | null
-}
-
-/**
  * Mutable fields applied across every ATA device in a group via `Group/SetAta`.
  * @category Types
  */
@@ -138,7 +113,11 @@ export interface ClassicSetDeviceDataAtaInList {
  * @category Types
  */
 export interface ClassicSetGroupPostData {
-  readonly Specification: ClassicGetGroupPostData
+  readonly Specification: {
+    readonly AreaID?: ClassicAreaID | null
+    readonly BuildingID?: ClassicBuildingID | null
+    readonly FloorID?: ClassicFloorID | null
+  }
   readonly State: ClassicGroupState
 }
 

@@ -587,11 +587,14 @@ export abstract class HomeBaseDeviceFacade<TData extends HomeDeviceData>
 
   /**
    * Reads a numeric device setting (the BFF serializes numbers as
-   * strings). An absent setting reads `0` (`Number('')`).
+   * strings).
    * @param name - Setting name (e.g. `'RoomTemperatureZone1'`).
-   * @returns The wire string parsed as a number, `0` when absent.
+   * @returns The wire string parsed as a number; `null` for a setting
+   * that is absent, empty or no number, since 0 °C is a temperature.
    */
-  protected settingNumber(name: string): number {
-    return Number(this.setting(name))
+  protected settingNumber(name: string): number | null {
+    const value = this.setting(name)
+    const number = Number(value)
+    return value === '' || Number.isNaN(number) ? null : number
   }
 }

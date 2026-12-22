@@ -39,7 +39,7 @@ interface HomeAtaGroupSource {
   readonly operationMode: HomeOperationMode
   readonly power: boolean
   readonly setFanSpeed: HomeFanSpeed
-  readonly setTemperature: number
+  readonly setTemperature: number | null
   readonly vaneHorizontalDirection: HomeHorizontal
   readonly vaneVerticalDirection: HomeVertical
 }

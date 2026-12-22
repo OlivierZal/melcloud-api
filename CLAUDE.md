@@ -85,6 +85,33 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   `toAuthFailure`, over this SDK's default `[401]` vocabulary) exists
   for the Home API's OIDC/token-expiry flows, and Classic's own
   throttle refusal (`ErrorId` 6) rides the same success-status body.
+- A refused Home sign-in is a LANDING: Cognito redirects the submission
+  BACK to its own login page, and the reason stands on that page. Three
+  com.melcloud reports of November 2026 (the 1st, the 4th and the 6th)
+  end so, `landed on https://live-melcloudhome.auth.…/login`. Until
+  64.0.0 the reason was read only in a submission answered in place, the
+  one shape the fixtures staged, so every refusal ended on
+  `No authorization code in callback` and nobody could say why, neither
+  the user nor a report (com.melcloud #1820, two of them). Both shapes go
+  through `readRefusalReason` now. The class it reads is the one Cognito
+  documents for its hosted UI (`errorMessage-customizable`); the page a
+  live refusal renders was NEVER captured, so a page without it keeps the
+  former message. No sign-in was made to find out, and none is to be: a
+  wrong password on somebody's account counts against that account.
+  `toSignInFailure` is where a verdict is given, and the one place this
+  changed: two landings are no refusal. A page the server says it cannot
+  serve for now (`429`, `502`, `503`, `504`) used to park the stored pair
+  and announce a loss over an outage. A lockout, which past five wrong
+  passwords Cognito doubles from a second to about 15 minutes, under the
+  words `Password attempts exceeded` (AWS guide, read 2026-12-22), may
+  hide the right pair, hence `AuthenticationThrottledError`. A `500`, a
+  `403` or a maintenance page answered `200` still reads as a refusal, on
+  purpose: a retry a minute would post the password sixty times an hour
+  at a door that may be shut for good. Some twenty staged failures were
+  replayed against 63.3.0 before release (2026-12-22). One case beyond
+  those meant moved, and is left: a refused pair whose login page itself
+  answers one of the four is tried again every minute until that page can
+  be read.
 - Wire-format types mirror the MELCloud APIs verbatim (PascalCase fields,
   one-letter report keys); do not rename them to satisfy style rules.
   That covers VALUES as much as keys, and a rename of this SDK's own
@@ -212,9 +239,8 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   minutes by default) or the last write's echo, so a refresh the USER
   asks for syncs first, then reads; and it says what the units hold,
   where MELCloud's own group state could differ from them. The `Result`
-  stays, one contract with the groups that can fail. `ClassicAPI.getGroup`
-  has no caller left in this package nor in the family's hosts: it goes
-  with the next major, which it does not justify on its own.
+  stays, one contract with the groups that can fail. `ClassicAPI.getGroup`,
+  the request itself, had no caller left and went with 64.0.0.
   NOT measured: whether a group WRITE (`/Group/SetAta`) is taken by a
   building whose group read fails.
 - A `Result`-returning method never wears `@syncDevices()`: the
@@ -638,6 +664,31 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   Home: an hour of the `/context` `isConnected` flag reading `false`) —
   consumers must never map
   the raw `Offline` flag to anything (com.melcloud #1479/#1481).
+- One Classic date IS on a known clock: `LastCommunication`, in the
+  answer to a device write, is UTC. On 33 answers of healthy units
+  (thirty of five air-to-air units, three of an air-to-water one,
+  September to November 2026) it was never more than four minutes behind
+  the server's own `date` header, `Offline: true` or not. It was almost 22
+  hours behind on a unit its owner sent seven orders to in two minutes
+  (report of 2026-12-20): seven `200`, none received, and nothing told
+  them. `readAnsweredSilence(answer)` gives a host that date past an hour,
+  to word. It holds NO STATE and moves no `isAvailable`, by choice: a
+  first draft of 64.0.0 made the unit unavailable until its listing dated
+  a new contact, an independent reading found three ways for that evidence
+  to outlive the silence, and a Homey device made unavailable refuses its
+  Flows too. Not measured on a ventilation unit; a group or a power write
+  carries no such date.
+- The FTC operating mode 5 is the FREEZE STAT, the frost protection of
+  the installation, not a defrost cycle. This SDK named it `defrost` until
+  64.0.0, and com.melcloud #1803 waited for a defrost there that no unit
+  will ever show. MELCloud names it itself: `FreezeStat` in Classic's
+  mode report, `FREEZE_STAT` in Home's comfort graph, and `FreezeStat` in
+  Home's `/context`, captured at 0 °C outdoors (andrew-blake/melcloudhome),
+  which was unknown here and read `null`. The members are `freezeStat`;
+  the zone and top-level VALUE stays `'defrost'`, because Homey flows have
+  it stored. A real defrost cycle is Classic's `DefrostMode` (0 normal, 1
+  standby, 2 defrost, 3 waiting for restart), which goes on under any
+  mode; Home reports it nowhere, neither in `/context` nor in its app.
 - Classic communication lines are EDGES too (62.3.0), the twin of the
   Home connectivity lines below. A com.melcloud report of 2026-11-23
   showed a unit greyed as "not communicating" and nothing to date it:
@@ -697,7 +748,7 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   the three device types). `tests/contracts/is-in-error.test.ts` pins the
   contract on both dialects as `is-available` does.
 - Classic serves its reads over POST (`/EnergyCost/Report`, `/Report/*`,
-  `/Group/Get`, `/Tile/Get2`): each passes `...READ_OVER_POST`
+  `/Tile/Get2`): each passes `...READ_OVER_POST`
   (`idempotent: true`) so api-core retries it like a GET on a 500/502/
   503/504 and holds no sync tick for it. Measured 2026-10-21 on a Homey:
   the :05 bursts (sixteen Home reads, thirteen Classic reports) draw
@@ -988,10 +1039,9 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   reading of 62.3.1 named: the engine writes the mask over a `null`
   too, so a dump no longer tells a scene that is SET from none, on a
   unit whose setpoint "comes back". Printing a `null` as `null` under a
-  blanked key would give that back at no cost to privacy; it is the
-  engine's to decide (api-core), for every key and both SDKs at once,
-  and is not done here. The same reading listed two
-  keys the wire names a SECRET by, `Passcode` (a device read) and
+  blanked key gives that back at no cost to privacy, and api-core 2.6.0
+  does it, for every key and both SDKs at once. The same reading listed
+  two keys the wire names a SECRET by, `Passcode` (a device read) and
   `RandomKey` (the sign-in answer): they joined the credential tier in
   62.3.1, on their name too. The five were in the measure's own output
   and the first pass decided nothing on them; an independent reading
@@ -2117,16 +2167,10 @@ dispatcher })`.
 
 ## Waiting for the next major
 
-Neither justifies a major on its own; each rides the next one.
-
-- `ClassicAPI.getGroup()`: no caller left in the family since 63.1.0 (the
-  group-read bullet under Domain gotchas).
-- The numbers of a Home unit read `0` when its listing does not carry
-  them (`settingNumber`, `Number('')`): `roomTemperature`,
-  `setTemperature` and their air-to-water twins. It is a believable
-  temperature that nobody measured. No listing without one has ever been
-  seen, so nothing presses; the honest read is `number | null`, which
-  changes the published type of each.
+A breaking change that does not justify a major on its own is written
+here and rides the next one. Nothing waits: 64.0.0 took the last two
+(`ClassicAPI.getGroup()`, and the Home temperatures that read `0` when
+the listing does not carry them, `null` since).
 
 ## Releasing
 

@@ -33,7 +33,10 @@ describe.concurrent('enum mappings between Classic and Home APIs', () => {
       [ClassicOperationModeState.dhw, HomeAtwOperationalState.dhw],
       [ClassicOperationModeState.heating, HomeAtwOperationalState.heating],
       [ClassicOperationModeState.cooling, HomeAtwOperationalState.cooling],
-      [ClassicOperationModeState.defrost, HomeAtwOperationalState.defrost],
+      [
+        ClassicOperationModeState.freezeStat,
+        HomeAtwOperationalState.freezeStat,
+      ],
       [
         ClassicOperationModeState.legionellaPrevention,
         HomeAtwOperationalState.legionellaPrevention,

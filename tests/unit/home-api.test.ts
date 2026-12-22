@@ -2480,6 +2480,26 @@ describe('melcloud home API', () => {
   })
 
   describe('form parsing', () => {
+    // PAR, the login page, then what follows the credential POST.
+    const stageSubmission = (
+      responses: readonly {
+        readonly body: string
+        readonly headers: Record<string, string>
+        readonly status: number
+      }[],
+    ): void => {
+      mockFetch
+        .mockResolvedValueOnce(mockFetchResponse({ request_uri: 'urn:test' }))
+        .mockResolvedValueOnce(
+          mockFetchResponse(homeCognitoLoginPage(), {}, 200),
+        )
+      for (const { body, headers, status } of responses) {
+        mockFetch.mockResolvedValueOnce(
+          mockFetchResponse(body, headers, status),
+        )
+      }
+    }
+
     // Same classification mechanism, different refusal shapes: each row
     // stages what follows the credential POST and pins the resulting
     // AuthenticationError message.
@@ -2499,7 +2519,7 @@ describe('melcloud home API', () => {
       },
       {
         message:
-          'No authorization code in callback (landed on melcloudhome://; error=access_denied; Password attempts exceeded)',
+          'No authorization code in callback (landed on melcloudhome://; error=access_denied; User is disabled)',
         scenario: 'a code-less callback with its landing details',
         submissionResponses: [
           // Credential POST → redirect to the callback
@@ -2513,26 +2533,83 @@ describe('melcloud home API', () => {
           },
           // Callback chain ends without a code but with the OIDC error
           {
-            body: "<script>window.location='melcloudhome://?error=access_denied&amp;error_description=Password attempts exceeded'</script>",
+            body: "<script>window.location='melcloudhome://?error=access_denied&amp;error_description=User is disabled'</script>",
             headers: {},
             status: 200,
           },
         ],
       },
+      // The shape every refusal reported from the field has had (three
+      // com.melcloud reports of November 2026): the submission goes BACK
+      // to Cognito's own login page, which holds the reason.
+      {
+        message:
+          'MELCloud Home rejected the sign-in: Incorrect username or password.',
+        scenario: 'a submission sent back to the login page',
+        submissionResponses: [
+          {
+            body: '',
+            headers: { location: '/login?client_id=test&state=abc' },
+            status: 302,
+          },
+          {
+            body: `<p class="errorMessage-customizable">
+              Incorrect username or password.
+            </p>${homeCognitoLoginPage()}`,
+            headers: {},
+            status: 401,
+          },
+        ],
+      },
+      {
+        message:
+          'No authorization code in callback (landed on https://auth.melcloudhome.com/signin-oidc-meu; error=access_denied; User is disabled)',
+        scenario: 'a refusal whose page fails with a 500',
+        submissionResponses: [
+          {
+            body: '',
+            headers: {
+              location:
+                'https://auth.melcloudhome.com/signin-oidc-meu?error=access_denied&error_description=User is disabled',
+            },
+            status: 302,
+          },
+          { body: '', headers: {}, status: 500 },
+        ],
+      },
+      {
+        message:
+          'MELCloud Home rejected the sign-in: No account for ****** here.',
+        scenario: 'a reason past an empty element, its address blanked',
+        submissionResponses: [
+          {
+            body: `<div id="errorMessage" class="errorMessage-customizable"></div>
+              <p class="errorMessage-customizable">
+                No account for user@test.com
+                here.
+              </p>`,
+            headers: {},
+            status: 200,
+          },
+        ],
+      },
+      {
+        message:
+          'No authorization code in callback (landed on https://live-melcloudhome.auth.eu-west-1.amazoncognito.com/login)',
+        scenario: 'a login page that gives no reason',
+        submissionResponses: [
+          {
+            body: '',
+            headers: { location: '/login?client_id=test&state=abc' },
+            status: 302,
+          },
+          { body: homeCognitoLoginPage(), headers: {}, status: 401 },
+        ],
+      },
     ])(
       'should classify $scenario',
       async ({ message, submissionResponses }) => {
-        // PAR, redirect chain to the login page
-        mockFetch
-          .mockResolvedValueOnce(mockFetchResponse({ request_uri: 'urn:test' }))
-          .mockResolvedValueOnce(
-            mockFetchResponse(homeCognitoLoginPage(), {}, 200),
-          )
-        for (const { body, headers, status } of submissionResponses) {
-          mockFetch.mockResolvedValueOnce(
-            mockFetchResponse(body, headers, status),
-          )
-        }
+        stageSubmission(submissionResponses)
         const logger = createLogger()
         const api = await melCloudHomeApi.create({
           baseURL: BASE_URL,
@@ -2551,6 +2628,163 @@ describe('melcloud home API', () => {
         )
       },
     )
+
+    // Amazon Cognito locks a user out for up to about fifteen minutes
+    // after five wrong passwords and words it apart: the pair may be the
+    // right one, so nothing is parked and nobody is told to sign in again.
+    it.each([
+      {
+        scenario: 'on the login page',
+        submissionResponses: [
+          {
+            body: '',
+            headers: { location: '/login?client_id=test&state=abc' },
+            status: 302,
+          },
+          {
+            body: '<p class="errorMessage-customizable">Password attempts exceeded</p>',
+            headers: {},
+            status: 401,
+          },
+        ],
+      },
+      {
+        scenario: 'on a page whose status says less',
+        submissionResponses: [
+          {
+            body: '<p class="errorMessage-customizable">Attempt limit exceeded, please try after some time.</p>',
+            headers: {},
+            status: 429,
+          },
+        ],
+      },
+      {
+        scenario: 'in the callback',
+        submissionResponses: [
+          {
+            body: '',
+            headers: {
+              location:
+                'melcloudhome://?error=access_denied&error_description=Password attempts exceeded',
+            },
+            status: 302,
+          },
+        ],
+      },
+    ])(
+      'should read a lockout worded $scenario as a throttle',
+      async ({ submissionResponses }) => {
+        stageSubmission(submissionResponses)
+        const logger = createLogger()
+        const onAuthenticationLost = vi.fn<() => void>()
+
+        const api = await createApi({
+          events: { onAuthenticationLost },
+          logger,
+        })
+
+        expect(api.isAuthenticated()).toBe(false)
+        expect(logger.error).toHaveBeenCalledWith(
+          '[Home]',
+          expect.stringMatching(
+            /^Session resume failed: AuthenticationThrottledError: .*(?:Password attempts|Attempt limit) exceeded/v,
+          ),
+        )
+        expect(logger.error).toHaveBeenCalledWith(
+          '[Home]',
+          'Automatic sign-ins paused for 15 minutes after a rejected login',
+        )
+        expect(onAuthenticationLost).not.toHaveBeenCalled()
+      },
+    )
+
+    // A page the server cannot serve for now says nothing of the pair.
+    // Read as a refusal, it told the user of a wrong password, parked the
+    // stored pair and announced the session lost, over an outage.
+    it.each([
+      {
+        page: 'https://live-melcloudhome.auth.eu-west-1.amazoncognito.com/login',
+        scenario: 'the submission',
+        submissionResponses: [
+          { body: 'user@test.com', headers: {}, status: 503 },
+        ],
+      },
+      {
+        page: 'https://live-melcloudhome.auth.eu-west-1.amazoncognito.com/login',
+        scenario: 'the submission, timed out',
+        submissionResponses: [
+          { body: 'user@test.com', headers: {}, status: 504 },
+        ],
+      },
+      {
+        page: 'https://auth.melcloudhome.com/ExternalLogin/Callback',
+        scenario: 'the callback chain',
+        submissionResponses: [
+          {
+            body: '',
+            headers: {
+              location:
+                'https://auth.melcloudhome.com/signin-oidc-meu?code=abc&state=xyz',
+            },
+            status: 302,
+          },
+          {
+            body: '',
+            headers: { location: '/ExternalLogin/Callback' },
+            status: 302,
+          },
+          { body: 'user@test.com', headers: {}, status: 502 },
+        ],
+      },
+    ])(
+      'should not read a temporary fault on $scenario as a refusal',
+      async ({ page, submissionResponses }) => {
+        stageSubmission(submissionResponses)
+        const logger = createLogger()
+        const onAuthenticationLost = vi.fn<() => void>()
+
+        const api = await createApi({
+          events: { onAuthenticationLost },
+          logger,
+        })
+
+        expect(api.isAuthenticated()).toBe(false)
+        // The page it stopped at, never the flow's own query nor a body
+        // that may echo the address typed.
+        expect(logger.error).toHaveBeenCalledWith(
+          '[Home]',
+          `Session resume failed, retried every minute: HttpError: Request to ${page} failed with status ${String(submissionResponses.at(-1)?.status)}`,
+        )
+        expect(onAuthenticationLost).not.toHaveBeenCalled()
+      },
+    )
+
+    // The caller holds the error: a page of the sign-in may echo the
+    // address typed into it, and the query is the flow's own state.
+    it('should keep the page and the query out of a temporary fault', async () => {
+      const api = await createApi({ password: '', username: '' })
+      stageSubmission([{ body: 'user@test.com', headers: {}, status: 503 }])
+
+      await expect(
+        api.authenticate({ password: 'pass', username: 'user@test.com' }),
+      ).rejects.toMatchObject({
+        config: {
+          url: 'https://live-melcloudhome.auth.eu-west-1.amazoncognito.com/login',
+        },
+        response: { data: '', status: 503 },
+      })
+    })
+
+    it('should read a 429 on the submission as a throttle', async () => {
+      const { AuthenticationThrottledError } =
+        await import('../../src/errors/index.ts')
+      const api = await createApi({ password: '', username: '' })
+      stageSubmission([{ body: '', headers: {}, status: 429 }])
+
+      await expect(
+        api.authenticate({ password: 'pass', username: 'user@test.com' }),
+      ).rejects.toThrow(AuthenticationThrottledError)
+    })
 
     it('should throw when form action is missing', async () => {
       // PAR succeeds

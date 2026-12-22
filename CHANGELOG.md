@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [64.0.0] - 2026-12-22
+
+### Added
+
+- `readAnsweredSilence(answer)`: since when a MELCloud Classic unit has been silent, read off the answer to a write. MELCloud takes an order for a unit it has lost contact with as it takes any other, and answers `200`: a host had nothing to tell its user, whose order the unit had not received. The answer dates the last contact on the UTC clock, so an hour is enough to tell. No request is added, and `isAvailable` is unchanged.
+
+### Fixed
+
+- **A refused MELCloud Home sign-in says why.** MELCloud Home sends a refused sign-in back to its login page, which gives the reason. The client did not look there, and threw `No authorization code in callback`. It now throws the page's own sentence (`MELCloud Home rejected the sign-in: …`) when there is one.
+- **An outage of MELCloud Home's sign-in pages no longer passes for wrong credentials.** When the page a sign-in ended on answered `429`, `502`, `503` or `504`, the client read a refusal: it set the stored credentials aside and called `onAuthenticationLost`. It now throws an `HttpError` (`AuthenticationThrottledError` for a `429`) and tries the stored credentials again.
+- A sign-in that MELCloud Home blocks after too many wrong passwords is an `AuthenticationThrottledError`, no longer a refusal of the credentials: automatic sign-ins wait 15 minutes, then resume.
+- **A MELCloud Home air-to-water unit on its frost protection has an operational state.** MELCloud Home calls that mode `FreezeStat`, which the client did not know: `operationalState` read `null`, and the zones read `idle`. They read `freezeStat`, as on MELCloud Classic.
+- With no credentials stored, a client that starts during a sign-in pause no longer logs that it will restore the session later.
+
+### Changed
+
+- **BREAKING**: the `defrost` member of `ClassicOperationModeState`, `ClassicOperationModeStateZone` and `HomeAtwOperationalState` is named `freezeStat`. The mode it reads is the frost protection of the installation, never a defrost cycle of the outdoor unit. The values stay `5` and `'defrost'`, so what a host has stored still reads. For a defrost cycle, read `DefrostMode` on MELCloud Classic; MELCloud Home reports none, and `HomeAtwOperationMode` no longer names one.
+- **BREAKING**: a temperature that MELCloud Home does not report reads `null`. It read `0`, which is a temperature. `roomTemperature` and `setTemperature` of an air-to-air facade, every temperature of an air-to-water facade, and those of `AtwZoneState` and `AtwHotWaterState` are now `number | null`. `ClassicZoneState` and `ClassicHotWaterState` keep `number`.
+- An `authenticate()` that fails logs why, in one error line (`Sign-in did not complete: …`), before it throws as it did.
+- A `null` under a redacted key is logged as `null`. The mask over it told a reader of a value where there is none.
+
+### Removed
+
+- **BREAKING**: `ClassicAPI.getGroup()`, with its types `ClassicGetGroupData` and `ClassicGetGroupPostData` (`Classic.GetGroupData` and `Classic.GetGroupPostData`). Call `getGroup()` on the facade of a building, a floor or an area, which has read the units themselves since 63.1.0.
+
 ## [63.3.0] - 2026-12-22
 
 ### Added
@@ -1213,7 +1238,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v64.0.0...HEAD
+[64.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...v64.0.0
 [63.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...v63.3.0
 [63.2.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...v63.2.0
 [63.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...v63.1.0

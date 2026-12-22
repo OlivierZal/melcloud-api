@@ -124,7 +124,12 @@ const instantOf = (iso: string): Temporal.Instant | null => {
   }
 }
 
-const plainDateTimeOf = (iso: string): Temporal.PlainDateTime | null => {
+/**
+ * Reads a zoneless wire datetime as the wall clock it spells.
+ * @param iso - ISO 8601 datetime from the wire.
+ * @returns The wall clock, or `null` for a value that is none.
+ */
+export const plainDateTimeOf = (iso: string): Temporal.PlainDateTime | null => {
   try {
     return Temporal.PlainDateTime.from(iso)
   } catch {

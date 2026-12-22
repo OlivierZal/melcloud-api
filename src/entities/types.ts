@@ -1,4 +1,7 @@
+import type { ClassicDeviceType } from '../constants.ts'
+import type { ClassicSetDeviceData } from '../types/index.ts'
 import { Temporal } from '../temporal.ts'
+import { isUninitializedWireDate, plainDateTimeOf } from '../utils.ts'
 
 /**
  * Hours of silence before a Classic unit reads `isAvailable: false`.
@@ -78,6 +81,37 @@ export const readCommunicationSilence = (
  */
 export const hasStoppedCommunicating = (lastTimestamp: string): boolean =>
   readCommunicationSilence(lastTimestamp) === true
+
+/**
+ * Since when a Classic unit has been silent, as the answer to a write
+ * dates it. MELCloud takes an order for a unit it has lost like any
+ * other, with a `200`: the date alone tells a host that the unit has not
+ * received it. It is on the UTC clock, where the listing's
+ * `LastTimeStamp` is on the building's: read so, it was within four
+ * minutes of the server's own `date` header on each of 33 answers of
+ * healthy units (thirty of five air-to-air units, three of an
+ * air-to-water one, September to November 2026), `Offline: true` or not.
+ * So an hour is enough here, {@link STALE_DISCONNECTION_HOURS}, where
+ * the listing needs a day. It moves no unit's `isAvailable`.
+ * @param answer - MELCloud's answer to a device write.
+ * @param answer.LastCommunication - When it last heard from the unit.
+ * @returns The date, UTC wall clock; `null` for a unit heard from within
+ * the hour, and for a date that cannot be read.
+ * @category Entities
+ */
+export const readAnsweredSilence = ({
+  LastCommunication: lastCommunication,
+}: Pick<
+  ClassicSetDeviceData<ClassicDeviceType>,
+  'LastCommunication'
+>): Temporal.PlainDateTime | null => {
+  const since = plainDateTimeOf(lastCommunication)
+  return since !== null &&
+    !isUninitializedWireDate(lastCommunication) &&
+    hasOutlivedStaleWindow(since)
+    ? since
+    : null
+}
 
 /**
  * Cross-dialect reachability contract: `true` while MELCloud can deliver writes

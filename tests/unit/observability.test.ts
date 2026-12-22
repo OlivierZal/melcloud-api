@@ -381,9 +381,10 @@ describe.concurrent('the personal-data tier', () => {
     expect(parseResponseDump(call)).toStrictEqual([
       {
         AddressLine1: REDACTED,
-        AddressLine2: REDACTED,
+        // Nothing is there to blank, and a reader is told so.
+        AddressLine2: null,
         City: REDACTED,
-        District: REDACTED,
+        District: null,
         ID: 1,
         Latitude: REDACTED,
         Longitude: REDACTED,
@@ -407,7 +408,7 @@ describe.concurrent('the personal-data tier', () => {
               SerialNumber: 'SN-1',
               Type: ClassicDeviceType.Ata,
               Zone1Name: REDACTED,
-              Zone2Name: REDACTED,
+              Zone2Name: null,
             },
           ],
           Floors: [{ Areas: [{ ID: 4, Name: REDACTED }], Name: REDACTED }],

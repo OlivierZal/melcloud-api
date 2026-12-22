@@ -99,7 +99,8 @@ const zoneStateMap: Partial<
   Record<ClassicOperationModeState, ClassicOperationModeStateZone>
 > = {
   [ClassicOperationModeState.cooling]: ClassicOperationModeStateZone.cooling,
-  [ClassicOperationModeState.defrost]: ClassicOperationModeStateZone.defrost,
+  [ClassicOperationModeState.freezeStat]:
+    ClassicOperationModeStateZone.freezeStat,
   [ClassicOperationModeState.heating]: ClassicOperationModeStateZone.heating,
 }
 

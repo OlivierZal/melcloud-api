@@ -227,8 +227,9 @@ describe('home device ata facade', () => {
 
       expect(facade.operationMode).toBe('')
       expect(facade.power).toBe(false)
-      expect(facade.roomTemperature).toBe(0)
+      expect(facade.roomTemperature).toBeNull()
       expect(facade.setFanSpeed).toBe('Auto')
+      expect(facade.setTemperature).toBeNull()
       expect(facade.vaneHorizontalDirection).toBe('')
       expect(facade.vaneVerticalDirection).toBe('')
     })

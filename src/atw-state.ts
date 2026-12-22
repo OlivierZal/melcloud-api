@@ -55,13 +55,14 @@ export interface AtwHotWaterState {
    */
   readonly operationalState: ClassicOperationModeStateHotWater
   /**
-   * Tank-water setpoint, in °C.
+   * Tank-water setpoint, in °C; `null` when the unit reports none (Home).
    */
-  readonly setTankWaterTemperature: number
+  readonly setTankWaterTemperature: number | null
   /**
-   * Last-reported tank-water temperature, in °C.
+   * Last-reported tank-water temperature, in °C; `null` when the unit
+   * reports none (Home).
    */
-  readonly tankWaterTemperature: number
+  readonly tankWaterTemperature: number | null
 }
 
 /**
@@ -109,11 +110,12 @@ export interface AtwZoneState {
    */
   readonly operationMode: HomeAtwZoneMode
   /**
-   * Last-reported room temperature of the zone, in °C.
+   * Last-reported room temperature of the zone, in °C; `null` when the
+   * unit reports none (Home).
    */
-  readonly roomTemperature: number
+  readonly roomTemperature: number | null
   /**
-   * Zone setpoint, in °C.
+   * Zone setpoint, in °C; `null` when the unit reports none (Home).
    */
-  readonly setTemperature: number
+  readonly setTemperature: number | null
 }
