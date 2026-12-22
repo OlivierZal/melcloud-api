@@ -154,7 +154,7 @@ describe('home device registry', () => {
 
   // The sync answers the EDGES a unit's `isConnected` streak crosses, and
   // only those: the API client logs each one, so a steady state — connected
-  // or a day into a disconnection — must stay silent, while a flag that
+  // or hours into a disconnection — must stay silent, while a flag that
   // flaps is reported as the open/close pairs it produces.
   describe('connectivity transitions', () => {
     it('opens a streak with one `disconnected`, the constructing payload included', () => {

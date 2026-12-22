@@ -72,7 +72,7 @@ describe('home device ata facade', () => {
   beforeEach(resetHomeDevices)
 
   // The raw wire flag, for comparison with the official app — never the
-  // availability contract, which only flips after a day of `false`.
+  // availability contract, which only flips after an hour of `false`.
   describe('raw connectivity flag', () => {
     it('reads the wire flag verbatim, independently of availability', () => {
       const device = homeDevice({ id: 'device-1', isConnected: false })
