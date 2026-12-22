@@ -62,6 +62,13 @@ export const HomeTokenResponseSchema: z.ZodType<HomeTokenResponse> =
     token_type: z.literal('Bearer'),
   })
 
+/**
+ * What `HomeAPI` stores of its disconnected units: an instant by unit
+ * id.
+ */
+export const HomeDisconnectionsSchema: z.ZodType<Record<string, string>> =
+  z.record(z.string(), z.string())
+
 // Home BFF /context response — the single top-level payload that drives
 // user identity, building listing and device registry sync. Validating
 // it up-front turns an "undefined is not iterable" crash deep inside

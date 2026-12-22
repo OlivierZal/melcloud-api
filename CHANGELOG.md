@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [63.2.0] - 2026-12-22
+
+### Fixed
+
+- **A MELCloud Home unit cut off for more than a day stays unavailable when the host restarts.** MELCloud Home says that a unit has lost its link, never since when, so the client counts the day `isAvailable` waits for from the first sync that finds the unit cut off. It kept that start in memory: after a restart, a unit cut off for a week read available for one more day. The start is now stored with the settings, and the next client counts on from it. MELCloud Classic is not concerned: its listing dates the last contact with each unit.
+- `HomeAPISettings` names every key the client stores. `renewalBackoffUntil`, stored since 63.0.0, was missing from the type a host checks its own store against.
+
+### Changed
+
+- `HomeAPI` stores one more key, `disconnections`: a JSON object of instants by unit id, absent while every unit is connected. It is written when a unit loses its link and when it finds it again, never once per sync, and a sign-out clears it. A host that keeps only the keys it knows should keep this one too, or the day starts over with each client.
+- The log line of a unit that reads disconnected says since when, and so does the `disconnected` transition of `HomeRegistry.syncDevices` (`since`, which `stale` and `reconnected` had). A client that starts over a unit already cut off reports at its first sync where the unit stands: disconnected since that instant, unavailable when the day has passed, or connected again. The disconnected syncs that `reconnected` counts are those the client itself read.
+
 ## [63.1.0] - 2026-12-22
 
 ### Fixed
@@ -1191,7 +1203,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...HEAD
+[63.2.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...v63.2.0
 [63.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.0.0...v63.1.0
 [63.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.1...v63.0.0
 [62.4.1]: https://github.com/OlivierZal/melcloud-api/compare/v62.4.0...v62.4.1

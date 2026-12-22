@@ -1148,7 +1148,8 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   crosses, each SDK names its own subjects.
 - Home connectivity lines are EDGES, unthrottled by design (59.3.0). The
   only availability signal a Home unit has is the `/context`
-  `isConnected` boolean, tracked as an in-memory streak that
+  `isConnected` boolean, tracked as a streak (its start stored, the next
+  bullet) that
   `isAvailable` reads against `STALE_COMMUNICATION_HOURS`; until 59.3.0
   nothing wrote a line when the flag flipped or the window closed, so a
   report could not date a Homey "unavailable". `HomeDevice.sync` answers
@@ -1187,6 +1188,43 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   flag, from the wider ATW strict schema (a drifting ATW entry is
   salvaged out of the registry — pruned, not offline — which the named
   drift line now tells apart) or from the Homey itself.
+- The START of a Home disconnection streak is stored (63.2.0, the
+  `disconnections` setting), because the wire dates nothing. It lived in
+  memory until then, so a host that restarted read a unit cut off for
+  days as available for 24 h more: seen red end to end, two clients over
+  one store (`tests/integration/api-lifecycle.test.ts`). The old comment
+  called starting over "deliberately conservative". What the window
+  protects from is a flag that flaps, and a stored start takes no risk
+  the one in memory did not: a host whose own network is down for three
+  days syncs nothing and keeps its start all along, and a stopped host
+  now does the same. The unit has to read `false` at the last sync before
+  and at the first after, and one `true` closes the streak a sync later.
+  Classic has nothing to store, its listing carrying `LastTimeStamp`;
+  heatzy-api has no availability contract at all.
+  What is stored MIRRORS the registry: `HomeAPI.#syncUnits` is the one
+  door to `registry.syncDevices`, it hands the stored starts to the units
+  that join and then writes down what the registry holds, so a unit that
+  reconnects, leaves the listing or drifts out of it, a sign-out and an
+  account with no home each drop theirs. `clearPersistedSession` leaves
+  it alone on purpose: that runs at every accepted sign-in and at a
+  refused renewal, over the same units, and the next listing drops what
+  it does not hold. Written on a CHANGE, never per sync (a host may pay
+  for each write: melcloud-mcp keeps its settings in a key-value store),
+  hence the sorted ids; `''` when every unit is connected, the settings'
+  cleared value. A text nobody can read dates nothing and is written over
+  at that sync.
+  A wrapper built over a stored start reports where the unit stands at
+  its first sync: `disconnected` with that start inside the window (a
+  report's log begins with its host, so the line has to carry the date),
+  `stale` past it, as Classic does for a unit that joins silent, and
+  `reconnected` with a count of 0 when the unit came back while no client
+  ran. That count is this client's own, the syncs of the one before it
+  being nowhere: `0 disconnected syncs` after three hours is no defect.
+  Every stored key is NAMED by the published settings type, on which a
+  host types its own store. 63.0.0 wrote `renewalBackoffUntil` and did
+  not name it, and com.melcloud's contract test, which reads the type,
+  stayed green over a key the app did not declare. The kernel's list of
+  written keys now `satisfies` that type, on both legs.
 - A READ closes a vocabulary only where the SDK CONSUMES it (59.0.0).
   Home's `connectedInterfaceType` was the closed pair
   `fourthGenWifi | melCloudWiFi` on a label nothing reads, so the next
@@ -2052,6 +2090,19 @@ dispatcher })`.
   the deliberate successor of `requestTimeout` (PR #1477), and its
   removal would leave no public way to tune the timeout, the base URL
   being module-private. Documented in the README instead (59.7.1).
+
+## Waiting for the next major
+
+Neither justifies a major on its own; each rides the next one.
+
+- `ClassicAPI.getGroup()`: no caller left in the family since 63.1.0 (the
+  group-read bullet under Domain gotchas).
+- The numbers of a Home unit read `0` when its listing does not carry
+  them (`settingNumber`, `Number('')`): `roomTemperature`,
+  `setTemperature` and their air-to-water twins. It is a believable
+  temperature that nobody measured. No listing without one has ever been
+  seen, so nothing presses; the honest read is `number | null`, which
+  changes the published type of each.
 
 ## Releasing
 

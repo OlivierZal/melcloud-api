@@ -1,4 +1,5 @@
 import type { HomeDeviceType } from '../constants.ts'
+import type { Temporal } from '../temporal.ts'
 import type {
   HomeAtaDeviceData,
   HomeAtwDeviceData,
@@ -178,18 +179,22 @@ export class HomeRegistry {
    * Upserts the device registry from a flat list of typed device payloads;
    * entries absent from `devices` are pruned.
    * @param devices - Fresh typed device payloads.
+   * @param disconnections - Start (UTC) of the streaks an earlier client
+   * left open, by unit id, read for a unit that JOINS the registry: one
+   * it already holds keeps its own.
    * @returns The connectivity edges this sync crossed, in payload order
-   * — a newly upserted wrapper's opening `disconnected` included; a
-   * steady unit reports nothing.
+   * — a newly upserted wrapper's own included; a steady unit reports
+   * nothing.
    */
   public syncDevices(
     devices: TypedHomeDeviceData[],
+    disconnections?: ReadonlyMap<string, Temporal.PlainDateTime>,
   ): readonly HomeConnectivityEvent[] {
     const activeIds = new Set<string>()
     const events: HomeConnectivityEvent[] = []
     for (const entry of devices) {
       activeIds.add(entry.device.id)
-      const event = this.#upsert(entry)
+      const event = this.#upsert(entry, disconnections)
       if (event !== null) {
         events.push(event)
       }
@@ -206,10 +211,16 @@ export class HomeRegistry {
     }
   }
 
-  #upsert(entry: TypedHomeDeviceData): HomeConnectivityEvent | null {
+  #upsert(
+    entry: TypedHomeDeviceData,
+    disconnections?: ReadonlyMap<string, Temporal.PlainDateTime>,
+  ): HomeConnectivityEvent | null {
     const existing = this.#devices.get(entry.device.id)
     if (existing === undefined) {
-      const unit = new HomeDevice(entry)
+      const unit = new HomeDevice({
+        ...entry,
+        disconnectedSince: disconnections?.get(entry.device.id),
+      })
       this.#devices.set(entry.device.id, unit)
       return toConnectivityEvent(unit, unit.initialTransition)
     }

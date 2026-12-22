@@ -165,7 +165,18 @@ export interface HomeAPISettings extends BaseAPISettings {
    */
   readonly accessToken?: string | null
   /**
+   * Since when each disconnected unit has been, a JSON object of instants
+   * by unit id: what keeps a unit cut off for more than a day unavailable
+   * across a restart.
+   */
+  readonly disconnections?: string | null
+  /**
    * IdentityServer refresh token.
    */
   readonly refreshToken?: string | null
+  /**
+   * Until when a renewal the token endpoint gave no verdict on is not
+   * asked again, in epoch milliseconds.
+   */
+  readonly renewalBackoffUntil?: string | null
 }

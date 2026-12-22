@@ -152,7 +152,7 @@ const api = await HomeAPI.create({
 })
 ```
 
-The keys are `username`, `password`, `expiry` and `loginBackoffUntil` for either client, plus `contextKey` for `ClassicAPI`, and `accessToken`, `refreshToken` and `renewalBackoffUntil` for `HomeAPI`. When one store serves both clients, give each its own key prefix in your `get` and `set`.
+The keys are `username`, `password`, `expiry` and `loginBackoffUntil` for either client, plus `contextKey` for `ClassicAPI`, and `accessToken`, `refreshToken`, `renewalBackoffUntil` and `disconnections` for `HomeAPI`. When one store serves both clients, give each its own key prefix in your `get` and `set`.
 
 > [!IMPORTANT]
 > The store receives the account password and the session tokens as plain strings. Back it with secure storage.
@@ -169,7 +169,7 @@ The client refreshes the registry by itself, every 5 minutes on MELCloud Classic
 
 ### Read and control a device
 
-Every device facade has `name`, `power`, `rssi`, `isAvailable` (`false` after a day without contact with MELCloud), and `isInError` and `errorMessage` (a fault the unit itself reports). MELCloud Classic keeps the other values in `facade.data`, under MELCloud's own names (`RoomTemperature`, `SetTemperature`). MELCloud Home has a property for each (`roomTemperature`, `setTemperature`). An air-to-water facade adds `hotWater`, `zone1` and `zone2`.
+Every device facade has `name`, `power`, `rssi`, `isAvailable` (`false` after a day without contact with MELCloud), and `isInError` and `errorMessage` (a fault the unit itself reports). MELCloud Home does not say since when a unit has been cut off: the client counts the day from the first refresh that finds it so, across restarts when it has a `settingManager`. MELCloud Classic keeps the other values in `facade.data`, under MELCloud's own names (`RoomTemperature`, `SetTemperature`). MELCloud Home has a property for each (`roomTemperature`, `setTemperature`). An air-to-water facade adds `hotWater`, `zone1` and `zone2`.
 
 `updateValues` writes the fields you pass. On an air-to-air unit they are `Power`, `OperationMode`, `SetTemperature`, `SetFanSpeed`, `VaneHorizontal` and `VaneVertical` on MELCloud Classic, with values from the `Classic*` constants (`ClassicOperationMode.heat`), and `power`, `operationMode`, `setTemperature`, `setFanSpeed`, `vaneHorizontalDirection` and `vaneVerticalDirection` on MELCloud Home, with string values (`'Heat'`), where `inStandbyMode` and `temperatureIncrementOverride` exist too. `updatePower(true)` only switches a unit on, `updatePower(false)` off.
 

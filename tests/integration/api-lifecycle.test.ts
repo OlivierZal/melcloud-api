@@ -14,9 +14,11 @@ import type {
   ClassicBuildingWithStructure,
   HomeContext,
 } from '../../src/types/index.ts'
-import { ClassicDeviceType } from '../../src/constants.ts'
+import { ClassicDeviceType, HomeDeviceType } from '../../src/constants.ts'
+import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
 import { RateLimitError } from '../../src/errors/index.ts'
 import { ClassicFacadeManager } from '../../src/facades/classic-manager.ts'
+import { HomeFacadeManager } from '../../src/facades/home-manager.ts'
 import {
   type HttpResponse,
   HttpClient,
@@ -34,6 +36,7 @@ import {
   classicFloorData,
   classicFloorId,
 } from '../classic-fixtures.ts'
+import { homeContextBuilding, homeContextData } from '../home-fixtures.ts'
 
 const transientError = (status: number): HttpError =>
   new HttpError(`Status ${String(status)}`, {
@@ -625,6 +628,60 @@ describe('api lifecycle', () => {
       expect(setSpy).toHaveBeenCalledWith('accessToken', 'fresh-access')
       expect(setSpy).toHaveBeenCalledWith('refreshToken', 'fresh-refresh')
       expect(api.isAuthenticated()).toBe(true)
+    })
+
+    // The listing dates nothing: a unit that has lost its link reads
+    // `isConnected: false` and no more, so the day is counted from what
+    // this host has seen, and a host restarts for reasons that have
+    // nothing to do with the unit.
+    it('reads a unit cut off for more than a day as unavailable from the first sync after a restart', async () => {
+      vi.useRealTimers()
+      mockRequest.mockReset()
+      const { settingManager } = createSettingStore({
+        accessToken: 'valid',
+        expiry: '2099-12-31T00:00:00Z',
+        refreshToken: 'refresh',
+      })
+      const { HomeAPI: melCloudHomeApi } = await import('../../src/api/home.ts')
+      const readAfterStart = async (): Promise<boolean> => {
+        mockRequest.mockResolvedValueOnce({
+          data: homeContextData({
+            guestBuildings: [
+              {
+                ...homeContextBuilding,
+                airToAirUnits: homeContextBuilding.airToAirUnits.map(
+                  (unit) => ({ ...unit, isConnected: false }),
+                ),
+              },
+            ],
+          }),
+          headers: {},
+          status: 200,
+        })
+        const api: HomeAPI = await melCloudHomeApi.create({
+          settingManager,
+          syncIntervalMinutes: false,
+          transport: mockHttpClient,
+        })
+        const [device] = api.registry.getDevicesByType(HomeDeviceType.Ata)
+        const manager = new HomeFacadeManager(api)
+        return manager.get(defined(device)).isAvailable
+      }
+      const start = Temporal.PlainDateTime.from('2026-10-02T10:00:00')
+      const clock = vi
+        .spyOn(Temporal.Now, 'plainDateTimeISO')
+        .mockReturnValue(start)
+      try {
+        await expect(readAfterStart()).resolves.toBe(true)
+
+        clock.mockReturnValue(
+          start.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 }),
+        )
+
+        await expect(readAfterStart()).resolves.toBe(false)
+      } finally {
+        clock.mockRestore()
+      }
     })
   })
 })

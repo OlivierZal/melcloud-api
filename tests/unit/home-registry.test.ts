@@ -160,11 +160,15 @@ describe('home device registry', () => {
     it('opens a streak with one `disconnected`, the constructing payload included', () => {
       const registry = new HomeRegistry()
       const events = registry.syncDevices([atwReading(false)])
+      const unit = defined(registry.getById('atw-1'))
 
       expect(events).toStrictEqual([
         {
-          transition: { kind: 'disconnected' },
-          unit: registry.getById('atw-1'),
+          transition: {
+            kind: 'disconnected',
+            since: defined(unit.disconnectedSince),
+          },
+          unit,
         },
       ])
       expect(registry.syncDevices([atwReading(false)])).toStrictEqual([])
@@ -223,6 +227,29 @@ describe('home device registry', () => {
       } finally {
         clock.mockRestore()
       }
+    })
+
+    // The stored starts are what an earlier client saw: they date a unit
+    // this registry has just met, and say nothing of one it has watched.
+    it('opens the streak of a unit that joins at its stored start, and leaves a known one its own', () => {
+      const stored = Temporal.PlainDateTime.from('2026-10-02T10:00:00')
+      const registry = new HomeRegistry()
+      registry.syncDevices([atwReading(false)])
+      const known = defined(registry.getById('atw-1'))
+      const since = defined(known.disconnectedSince)
+      registry.syncDevices(
+        [
+          atwReading(false),
+          typedHomeAtwDeviceData({ id: 'atw-2', isConnected: false }),
+        ],
+        new Map([
+          ['atw-1', stored],
+          ['atw-2', stored],
+        ]),
+      )
+
+      expect(known.disconnectedSince).toBe(since)
+      expect(registry.getById('atw-2')?.disconnectedSince).toBe(stored)
     })
 
     it('reports nothing for a unit that stays connected', () => {
