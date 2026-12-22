@@ -10,12 +10,17 @@ import {
   type ClassicGroupState,
   type ClassicSetGroupPostData,
   type Result,
-  mapResult,
+  ok,
 } from '../types/index.ts'
+import { resolved } from '../utils.ts'
 import type { ClassicZoneFacade } from './classic-types.ts'
 import { toAtaSetpoint } from './ata-setpoint.ts'
 import { ClassicBaseFacade } from './classic-base.ts'
-import { classicGroupMemberModes } from './home-ata-group.ts'
+import {
+  aggregateClassicAtaGroupStates,
+  classicGroupMemberModes,
+  classicGroupMemberStates,
+} from './home-ata-group.ts'
 
 // The group endpoint hands ONE state to every unit of the zone, and a
 // unit drops a setpoint off the half degree: the state goes out on the
@@ -41,27 +46,20 @@ export abstract class BaseZoneFacade<
 {
   protected abstract readonly groupSpecificationKey: keyof ClassicSetGroupPostData['Specification']
 
-  // A READ of the group must leave the members' snapshots alone. The
-  // group state is what MELCloud holds for the GROUP, not what each
-  // member reports, and a member's snapshot is the body of its next
-  // write: a member in Cool patched with the group's Auto would carry
-  // that Auto — unflagged, then echoed back into the registry by the
-  // write's own decorator — on its next temperature write. Until 59.2.1
-  // this method did exactly that, mirroring the write decorator's
-  // propagation for a read.
+  // MELCloud has a read of its own for a group (`/Group/Get`), and this is
+  // not it: it fails for some buildings whose units the listing gives
+  // well, answered nothing for a group of mixed setpoints, and cost a
+  // request at every read. A read hands out a new state and leaves the
+  // members alone: a member's snapshot is the body of its next write.
   /**
-   * Reads the state MELCloud holds for the zone's ATA group: the
-   * group's own state, not what each member reports. The members'
-   * registry models are left as they are.
-   * @returns The group state, or a typed failure.
+   * Reads the zone's ATA group off its units, as last synced: a field
+   * where every unit agrees carries the shared value, a diverging one
+   * reads `null`. No wire call.
+   * @returns A success result wrapping the group state.
    */
   public async getGroup(): Promise<Result<ClassicGroupState>> {
-    return mapResult(
-      await this.api.getGroup({
-        postData: { [this.groupSpecificationKey]: this.id },
-      }),
-      ({ Data: { Group: group } }) => group.State,
-    )
+    const devices = await resolved(this.devices)
+    return ok(aggregateClassicAtaGroupStates(classicGroupMemberStates(devices)))
   }
 
   /**

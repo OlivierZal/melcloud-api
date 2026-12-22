@@ -32,7 +32,7 @@ import {
   type ClassicGroupState,
   type ClassicSetDevicePostData,
   type HomeAtaValues,
-  ok,
+  err,
 } from '../../src/types/index.ts'
 import {
   classicAtaDevice,
@@ -56,10 +56,11 @@ import {
 // is the shape every implementation answers and accepts —
 // Classic-numbered whatever API served it, `null` the shared
 // leave-unchanged/mixed sentinel. The mechanics differ and are not the
-// contract: Classic zones ride the native group endpoints, the Home
-// building aggregates and fans out over its members, each device facade
-// emulates a group of one over its own state, and the combination folds
-// and fans out over whole groups — a Classic zone and a Home building
+// contract: a zone of either dialect folds its members' synced states on
+// a read, a write rides Classic's native group endpoint and fans out over
+// the members of a Home building, each device facade emulates a group of
+// one over its own state, and the combination folds and fans out over
+// whole groups — a Classic zone and a Home building
 // here, the two accounts of one house.
 
 // The neutral snapshot every leg encodes into its own wire: all fields
@@ -122,10 +123,13 @@ const toHomeSettings = (snapshot: GroupSnapshot): Record<string, string> => ({
   VaneVerticalDirection: verticalFromClassic[snapshot.vaneVertical],
 })
 
-const classicSnapshotRegistry = (snapshot: GroupSnapshot): ClassicRegistry =>
+const classicSnapshotRegistry = (
+  snapshot: GroupSnapshot,
+  deviceIds: readonly number[] = [1000],
+): ClassicRegistry =>
   populatedClassicRegistry({
     buildings: [classicBuildingData()],
-    devices: [
+    devices: deviceIds.map((deviceId) =>
       classicAtaDevice({
         Device: classicAtaDeviceData({
           FanSpeed: snapshot.fanSpeed,
@@ -135,8 +139,9 @@ const classicSnapshotRegistry = (snapshot: GroupSnapshot): ClassicRegistry =>
           VaneHorizontalDirection: snapshot.vaneHorizontal,
           VaneVerticalDirection: snapshot.vaneVertical,
         }),
+        DeviceID: deviceId,
       }),
-    ],
+    ),
   })
 
 // A Home building over its own private registry, so member setups never
@@ -179,19 +184,15 @@ const describeAtaGroupReadContract = (
   })
 }
 
-// A Classic building zone whose native group endpoint answers the
-// snapshot.
-const classicZoneAnswering = (
-  snapshot: GroupSnapshot,
-): ClassicBuildingFacade => {
-  const registry = classicSnapshotRegistry(snapshot)
-  const wireResponse = ok(
-    cast({ Data: { Group: { State: toGroupState(snapshot) } } }),
-  )
+// A Classic building zone whose two units both hold the snapshot, over a
+// native group endpoint that fails, as MELCloud's does for some buildings
+// whose units it lists well: a read never asks it.
+const classicZoneHolding = (snapshot: GroupSnapshot): ClassicBuildingFacade => {
+  const registry = classicSnapshotRegistry(snapshot, [1000, 1003])
   const api = createMockClassicApi({
     getGroup: vi
       .fn<ClassicAPIAdapter['getGroup']>()
-      .mockResolvedValue(wireResponse),
+      .mockResolvedValue(err({ kind: 'server', status: 500 })),
     registry,
   })
   return new ClassicBuildingFacade(api, defined(registry.buildings.getById(1)))
@@ -211,7 +212,7 @@ const homeBuildingHolding = (snapshot: GroupSnapshot): HomeBuildingFacade =>
   ])
 
 describeAtaGroupReadContract('Classic zone', async (snapshot) =>
-  okValue(await classicZoneAnswering(snapshot).getGroup()),
+  okValue(await classicZoneHolding(snapshot).getGroup()),
 )
 
 describeAtaGroupReadContract('Classic ATA device', async (snapshot) => {
@@ -241,7 +242,7 @@ describeAtaGroupReadContract('Home building', async (snapshot) =>
 describeAtaGroupReadContract('combined groups', async (snapshot) =>
   okValue(
     await combineAtaGroups([
-      classicZoneAnswering(snapshot),
+      classicZoneHolding(snapshot),
       homeBuildingHolding(snapshot),
     ]).getGroup(),
   ),
@@ -437,31 +438,34 @@ describeAtaGroupWriteContract(
 )
 
 // Three implementations can answer "the members disagree", and all spell
-// it the same way: `null`, the group vocabulary's mixed marker — the
-// Classic zone passes the wire's own fold through, the Home building
-// folds its members itself, the combination folds its groups. A group of
-// one can never be mixed, so the device legs stay out by construction.
+// it the same way: `null`, the group vocabulary's mixed marker — a zone of
+// either dialect folds its members, the combination folds its groups. A
+// group of one can never be mixed, so the device legs stay out by
+// construction.
 describe('ataGroup — a divergent field reads as the null mixed marker', () => {
-  it('classic zone passes the wire fold through untouched', async () => {
-    const registry = classicSnapshotRegistry(defined(READ_CASES[0]).snapshot)
-    const wireResponse = ok(
-      cast({
-        Data: { Group: { State: { OperationMode: null, Power: true } } },
-      }),
-    )
+  it('classic zone folds divergent units to null, agreeing ones to the value, units of another type apart', async () => {
+    const registry = populatedClassicRegistry({
+      buildings: [classicBuildingData()],
+      devices: [
+        classicAtaDevice({
+          Device: classicAtaDeviceData({ OperationMode: 1, Power: true }),
+        }),
+        classicAtaDevice({
+          Device: classicAtaDeviceData({ OperationMode: 3, Power: true }),
+          DeviceID: 1003,
+        }),
+        classicAtwDevice(),
+      ],
+    })
     const facade = new ClassicBuildingFacade(
-      createMockClassicApi({
-        getGroup: vi
-          .fn<ClassicAPIAdapter['getGroup']>()
-          .mockResolvedValue(wireResponse),
-        registry,
-      }),
+      createMockClassicApi({ registry }),
       defined(registry.buildings.getById(1)),
     )
+    const state = okValue(await facade.getGroup())
 
-    await expect(facade.getGroup()).resolves.toStrictEqual(
-      ok({ OperationMode: null, Power: true }),
-    )
+    expect(state.OperationMode).toBeNull()
+    expect(state.Power).toBe(true)
+    expect(state.SetTemperature).toBe(24)
   })
 
   it('home building folds divergent members to null, agreeing ones to the value', async () => {
@@ -493,7 +497,7 @@ describe('ataGroup — a divergent field reads as the null mixed marker', () => 
   it('combined groups fold a field their groups disagree on to null', async () => {
     const shared = defined(READ_CASES[0]).snapshot
     const combined = combineAtaGroups([
-      classicZoneAnswering(shared),
+      classicZoneHolding(shared),
       homeBuildingHolding({ ...shared, mode: ClassicOperationMode.dry }),
     ])
     const state = okValue(await combined.getGroup())

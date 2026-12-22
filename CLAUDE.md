@@ -178,10 +178,12 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   derivation at all: it reads what the caller asked, before the filter
   (`normalizeUpdateData`, in the half-degree bullet below).
 - The snapshot is the write's BODY, so only a sync may write it. A
-  group READ (`/Group/Get`) answers MELCloud's state for the GROUP, not
-  what each member reports; until 59.2.1 `getGroup()` patched every
-  ATA member with it, mirroring the write decorator's propagation for
-  a read, and a member in Cool whose zone read Auto carried
+  group READ hands out a new state and touches no member. It was
+  `/Group/Get` until 63.1.0 (next bullet), MELCloud's state for the
+  GROUP and not what each member reports; until 59.2.1 `getGroup()`
+  patched every ATA member with it, mirroring the write decorator's
+  propagation for a read, and a member in Cool whose zone read Auto
+  carried
   `OperationMode: Auto` — unflagged, then echoed back into the
   registry by the write's own decorator — on its next temperature
   write. The widget calls that read on load and on every real-time
@@ -192,6 +194,29 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   explained with certainty, a real mode change only if MELCloud applies
   the unflagged fields of a body. Only the registry sync and a write's
   own echo may update a device model.
+- A Classic zone's group is read OFF ITS UNITS, as last synced (63.1.0),
+  by the fold the Home building has always used
+  (`aggregateClassicAtaGroupStates`), never from `/Group/Get`. Three
+  facts against that route. It FAILS for some buildings whose units the
+  listing gives well: read through the MELCloud connector for Claude on
+  2026-12-22, one building answered a `server` failure at every try
+  while its unit read fine, and the owner had met it on other zones.
+  Why is not known; the account holds a shared building whose zone-level
+  `GetSettings` is refused too (the `FPDefined` entry below), which may
+  be the same one. It answered no value at all for a group of mixed
+  setpoints (com.melcloud, 2026-11-23). And it cost a request at every
+  read, the ones a widget makes behind each device sync included, a
+  write's own among them: the listing that sync had just read holds the
+  same values.
+  What changes for a host: the state is as old as the last sync (five
+  minutes by default) or the last write's echo, so a refresh the USER
+  asks for syncs first, then reads; and it says what the units hold,
+  where MELCloud's own group state could differ from them. The `Result`
+  stays, one contract with the groups that can fail. `ClassicAPI.getGroup`
+  has no caller left in this package nor in the family's hosts: it goes
+  with the next major, which it does not justify on its own.
+  NOT measured: whether a group WRITE (`/Group/SetAta`) is taken by a
+  building whose group read fails.
 - A `Result`-returning method never wears `@syncDevices()`: the
   decorator fires once the method has resolved, and a `Result` resolves
   on a failure too. `BaseDeviceFacade.getValues` announced a sync after
@@ -226,9 +251,9 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   failed `Result` in group order comes back unchanged, never a fold of
   the groups that answered — half a house shown as the whole is a wrong
   answer, not a degraded one. Otherwise it folds through
-  `aggregateClassicAtaGroupStates`, the Home building's own member
-  fold, which carries six fields: the Classic wire's swing flags
-  (`VaneHorizontalSwing`, `VaneVerticalSwing`) never reach a combined
+  `aggregateClassicAtaGroupStates`, the member fold of both dialects'
+  zones, which carries six fields: the Classic wire's swing flags
+  (`VaneHorizontalSwing`, `VaneVerticalSwing`) never reach a group
   read, and no family consumer reads them. A write sends the same delta
   to every group at once, tolerates each group's `NoChangesError` (a
   Classic zone refuses an empty delta with it) and settles through the

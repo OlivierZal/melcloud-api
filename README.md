@@ -196,7 +196,7 @@ const heat = async (group: AtaGroup): Promise<void> => {
 }
 ```
 
-On a read, a `null` field means the units differ. On a write, a field that is left out or `null` stays as it is. A building facade also switches every unit it covers with `updatePower(true)`. `combineAtaGroups([a, b])` makes one group of several, for a house split between two accounts: it reads all of them or fails, and writes to every one of them, without rollback.
+A read sends no request: it answers what the units held at the last sync, or after the last write. A `null` field means the units differ. On a write, a field that is left out or `null` stays as it is. A building facade also switches every unit it covers with `updatePower(true)`. `combineAtaGroups([a, b])` makes one group of several, for a house split between two accounts: it reads all of them or fails, and writes to every one of them, without rollback.
 
 ### List the zones of both accounts as one
 
