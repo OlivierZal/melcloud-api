@@ -446,12 +446,6 @@ export const createMockClassicApi = (
       .mockResolvedValue(
         ok(classicFrostProtectionResponse({ FPDefined: true })),
       ),
-    getGroup: vi.fn<ClassicAPIAdapter['getGroup']>().mockResolvedValue(
-      // `Partial<T>` is shallow, so a typed factory here would need one
-      // nested factory per wire level to assert the single field this
-      // skeleton exists for.
-      ok(cast({ Data: { Group: { State: { Power: true } } } })),
-    ),
     getHolidayMode: vi
       .fn<ClassicAPIAdapter['getHolidayMode']>()
       .mockResolvedValue(ok(classicHolidayModeResponse({ HMDefined: true }))),

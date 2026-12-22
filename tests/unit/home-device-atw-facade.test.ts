@@ -46,8 +46,68 @@ const requestedPeriods = (
     .mocked(api.getAtwEnergy)
     .mock.calls.map(([, { from, period, to }]) => [from, to, period])
 
+// Every temperature the facade reads, one by one and through its states.
+const readTemperatures = (
+  facade: HomeDeviceAtwFacade,
+): Record<string, number | null | undefined> => ({
+  outdoor: facade.outdoorTemperature,
+  room1: facade.roomTemperatureZone1,
+  room2: facade.roomTemperatureZone2,
+  set1: facade.setTemperatureZone1,
+  set2: facade.setTemperatureZone2,
+  setTank: facade.setTankWaterTemperature,
+  stateRoom1: facade.zone1.roomTemperature,
+  stateRoom2: facade.zone2?.roomTemperature,
+  stateSet1: facade.zone1.setTemperature,
+  stateSet2: facade.zone2?.setTemperature,
+  stateSetTank: facade.hotWater.setTankWaterTemperature,
+  stateTank: facade.hotWater.tankWaterTemperature,
+  tank: facade.tankWaterTemperature,
+})
+
+// The settings those reads come from.
+const temperatureSettings = [
+  'OutdoorTemperature',
+  'RoomTemperatureZone1',
+  'RoomTemperatureZone2',
+  'SetTankWaterTemperature',
+  'SetTemperatureZone1',
+  'SetTemperatureZone2',
+  'TankWaterTemperature',
+]
+
 describe('home device atw facade', () => {
   beforeEach(resetHomeDevices)
+
+  describe('temperatures', () => {
+    // A thermometer reads 0 °C: a value the wire does not carry must not.
+    it.each([
+      { expected: null, label: 'absent', value: undefined },
+      { expected: null, label: 'empty', value: '' },
+      { expected: null, label: 'no number', value: 'NaN' },
+      { expected: 0, label: 'zero', value: '0' },
+      { expected: -7.5, label: 'below zero', value: '-7.5' },
+    ])(
+      'reads $expected for a setting that is $label',
+      ({ expected, value }) => {
+        const facade = new HomeDeviceAtwFacade(
+          createMockHomeApi(),
+          createModel(
+            value === undefined
+              ? {}
+              : Object.fromEntries(
+                  temperatureSettings.map((name) => [name, value]),
+                ),
+            { hasZone2: true },
+          ),
+        )
+
+        expect(new Set(Object.values(readTemperatures(facade)))).toStrictEqual(
+          new Set([expected]),
+        )
+      },
+    )
+  })
 
   describe('normalized modes', () => {
     it.each([
@@ -82,7 +142,7 @@ describe('home device atw facade', () => {
 
     it.each([
       ['Cooling', 'cooling'],
-      ['Defrost', 'defrost'],
+      ['FreezeStat', 'defrost'],
       ['Heating', 'heating'],
       ['HotWater', 'dhw'],
       ['Idle', 'idle'],
@@ -99,7 +159,7 @@ describe('home device atw facade', () => {
 
     it.each([
       ['Cooling', 'cooling'],
-      ['Defrost', 'defrost'],
+      ['FreezeStat', 'defrost'],
       ['Heating', 'heating'],
       ['HotWater', 'idle'],
       ['Idle', 'idle'],

@@ -27,8 +27,6 @@ import {
   type ClassicFrostProtectionPostData,
   type ClassicGetDeviceData,
   type ClassicGetDeviceDataParams,
-  type ClassicGetGroupData,
-  type ClassicGetGroupPostData,
   type ClassicHolidayModeData,
   type ClassicHolidayModePostData,
   type ClassicListDeviceAny,
@@ -386,26 +384,6 @@ export class ClassicAPI extends BaseAPI implements ClassicAPIAdapter {
       '/FrostProtection/GetSettings',
       { params },
     )
-  }
-
-  /**
-   * Read the state MELCloud holds for the ATA group of a building,
-   * floor or area, from `/Group/Get`. It fails for some buildings whose
-   * units the listing gives well: a zone facade's `getGroup` reads the
-   * units instead.
-   * @param options - Body of the read.
-   * @param options.postData - The zone the group covers.
-   * @returns The group's specification and state, or a typed failure.
-   */
-  public async getGroup({
-    postData,
-  }: {
-    postData: ClassicGetGroupPostData
-  }): Promise<Result<ClassicGetGroupData>> {
-    return this.safeRequest<ClassicGetGroupData>('post', '/Group/Get', {
-      ...READ_OVER_POST,
-      data: postData,
-    })
   }
 
   /**

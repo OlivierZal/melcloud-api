@@ -1,6 +1,6 @@
 {
   "name": "@olivierzal/melcloud-api",
-  "version": "63.3.0",
+  "version": "64.0.0",
   "description": "MELCloud API for Node.js",
   "keywords": [
     "melcloud",
@@ -95,7 +95,7 @@
   },
   "prettier": "@olivierzal/configs/prettier",
   "dependencies": {
-    "@olivierzal/api-core": "2.5.1",
+    "@olivierzal/api-core": "2.6.0",
     "tough-cookie": "^6.0.2",
     "zod": "^4.4.3"
   },

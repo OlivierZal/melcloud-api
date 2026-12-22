@@ -84,9 +84,10 @@ export class HomeDeviceAtaFacade extends HomeBaseDeviceFacade<HomeAtaDeviceData>
 
   /**
    * Last-reported room temperature in degrees Celsius.
-   * @returns Degrees Celsius as last reported by the device.
+   * @returns Degrees Celsius as last reported by the device, `null` when
+   * it reports none.
    */
-  public get roomTemperature(): number {
+  public get roomTemperature(): number | null {
     return this.settingNumber('RoomTemperature')
   }
 
@@ -109,9 +110,9 @@ export class HomeDeviceAtaFacade extends HomeBaseDeviceFacade<HomeAtaDeviceData>
 
   /**
    * Target temperature setpoint in degrees Celsius.
-   * @returns The setpoint temperature.
+   * @returns The setpoint temperature, `null` when the device reports none.
    */
-  public get setTemperature(): number {
+  public get setTemperature(): number | null {
     return this.settingNumber('SetTemperature')
   }
 

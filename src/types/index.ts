@@ -1,7 +1,5 @@
 export type {
   ClassicEnergyDataAta,
-  ClassicGetGroupData,
-  ClassicGetGroupPostData,
   ClassicGroupState,
   ClassicListDeviceDataAta,
   ClassicSetDeviceDataAta,

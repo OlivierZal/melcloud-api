@@ -24,6 +24,7 @@ export {
 } from './home-registry.ts'
 export {
   hasStoppedCommunicating,
+  readAnsweredSilence,
   readCommunicationSilence,
   STALE_COMMUNICATION_HOURS,
   STALE_DISCONNECTION_HOURS,

@@ -5,6 +5,11 @@ import type { ClassicAPIAdapter } from '../../src/api/classic-types.ts'
 import type { HomeAPIAdapter } from '../../src/api/home-types.ts'
 import type { ClassicRegistry } from '../../src/entities/index.ts'
 import type { HomeBuildingFacade } from '../../src/facades/home-building.ts'
+import type {
+  ClassicGroupState,
+  ClassicSetDevicePostData,
+  HomeAtaValues,
+} from '../../src/types/index.ts'
 import {
   type ClassicDeviceType,
   type ClassicNonSilentFanSpeed,
@@ -28,12 +33,6 @@ import { ClassicBuildingFacade } from '../../src/facades/classic-building.ts'
 import { ClassicDeviceAtaFacade } from '../../src/facades/classic-device-ata.ts'
 import { HomeDeviceAtaFacade } from '../../src/facades/home-device-ata.ts'
 import { HomeFacadeManager } from '../../src/facades/home-manager.ts'
-import {
-  type ClassicGroupState,
-  type ClassicSetDevicePostData,
-  type HomeAtaValues,
-  err,
-} from '../../src/types/index.ts'
 import {
   classicAtaDevice,
   classicAtaDeviceData,
@@ -184,18 +183,15 @@ const describeAtaGroupReadContract = (
   })
 }
 
-// A Classic building zone whose two units both hold the snapshot, over a
-// native group endpoint that fails, as MELCloud's does for some buildings
-// whose units it lists well: a read never asks it.
+// A Classic building zone whose two units both hold the snapshot: a read
+// answers from them, since MELCloud's own group read fails for some
+// buildings whose units it lists well.
 const classicZoneHolding = (snapshot: GroupSnapshot): ClassicBuildingFacade => {
   const registry = classicSnapshotRegistry(snapshot, [1000, 1003])
-  const api = createMockClassicApi({
-    getGroup: vi
-      .fn<ClassicAPIAdapter['getGroup']>()
-      .mockResolvedValue(err({ kind: 'server', status: 500 })),
-    registry,
-  })
-  return new ClassicBuildingFacade(api, defined(registry.buildings.getById(1)))
+  return new ClassicBuildingFacade(
+    createMockClassicApi({ registry }),
+    defined(registry.buildings.getById(1)),
+  )
 }
 
 // A Home building whose two members both hold the snapshot.

@@ -659,11 +659,6 @@ describe('mELCloud Classic API', () => {
         path: '/Report/GetUnitErrorLog2',
       },
       {
-        args: { postData: { BuildingID: 1 } },
-        method: 'getGroup' as const,
-        path: '/Group/Get',
-      },
-      {
         args: { postData: { device: 1, hour: 12 } },
         method: 'getHourlyTemperatures' as const,
         path: '/Report/GetHourlyTemperature',

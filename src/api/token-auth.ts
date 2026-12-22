@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
 
-import { logFailure } from '@olivierzal/api-core'
+import { logFailure, REDACTED } from '@olivierzal/api-core'
 import { CookieJar } from 'tough-cookie'
 
 import type { HomeTokenResponse } from '../types/index.ts'
-import { AuthenticationError } from '../errors/index.ts'
+import {
+  AuthenticationError,
+  AuthenticationThrottledError,
+} from '../errors/index.ts'
 import {
   type HttpResponse,
   HttpError,
@@ -30,6 +33,20 @@ const COGNITO_AUTHORITY =
   'https://live-melcloudhome.auth.eu-west-1.amazoncognito.com'
 const PAR_PATH = '/connect/par'
 const TOKEN_PATH = '/connect/token'
+
+// Amazon Cognito locks a user out after repeated wrong passwords, for 15
+// minutes at the most, under these words (AWS developer guide, read
+// 2026-12-22): the pair may be the right one.
+const LOCKOUT = Temporal.Duration.from({ minutes: 15 })
+const LOCKOUT_REASON = /attempts? (?:limit )?exceeded/iu
+
+// Statuses that say by themselves that the server cannot answer for now.
+const TEMPORARY_STATUSES = new Set<number>([
+  HttpStatus.BadGateway,
+  HttpStatus.GatewayTimeout,
+  HttpStatus.ServiceUnavailable,
+  HttpStatus.TooManyRequests,
+])
 
 const MAX_REDIRECTS = 20
 const PKCE_RANDOM_BYTES = 32
@@ -57,6 +74,16 @@ interface FollowRedirectsOptions {
   limits: RequestLimits
   url: string
   remaining?: number
+}
+
+/**
+ * Where a redirect chain stopped: a page, or the app's own scheme, which
+ * is never asked for and has the status fetch gives to no answer, `0`.
+ */
+interface LandingPage {
+  data: string
+  status: number
+  url: string
 }
 
 /**
@@ -105,6 +132,19 @@ const requestSignal = ({
     ...(timeoutMs > 0 ? [AbortSignal.timeout(timeoutMs)] : []),
   ])
 
+const toHttpError = (
+  { method, url }: { url: string; method?: string },
+  { data, headers, status }: HttpResponse,
+): HttpError =>
+  new HttpError(`Request to ${url} failed with status ${String(status)}`, {
+    config: { method, url },
+    // The MELCloud vocabulary must be seated explicitly on a direct
+    // construction — the subclassed HttpClient seats it for its own
+    // throws, but this flow drives fetch() itself.
+    redaction,
+    response: { data, headers, status },
+  })
+
 // Small POST-form helper for the OIDC flow. The two endpoints it
 // targets (PAR, token exchange) always return JSON; parse
 // unconditionally and throw on non-2xx. Each caller is responsible
@@ -127,20 +167,9 @@ const fetchPostForm = async ({
   const responseHeaders = readHeaders(response.headers)
   const text = await response.text()
   if (!response.ok) {
-    throw new HttpError(
-      `Request to ${url} failed with status ${String(response.status)}`,
-      {
-        config: { method: 'POST', url },
-        // The MELCloud vocabulary must be seated explicitly on a direct
-        // construction — the subclassed HttpClient seats it for its own
-        // throws, but this flow drives fetch() itself.
-        redaction,
-        response: {
-          data: text,
-          headers: responseHeaders,
-          status: response.status,
-        },
-      },
+    throw toHttpError(
+      { method: 'POST', url },
+      { data: text, headers: responseHeaders, status: response.status },
     )
   }
   return {
@@ -337,7 +366,7 @@ const extractRedirectTarget = (
  * @param options.limits - What bounds each request of the chain.
  * @param options.remaining - Number of remaining redirects allowed.
  * @param options.url - Current URL to follow.
- * @returns The final response data and URL.
+ * @returns The final response data, status and URL.
  * @throws An `Error` when the redirect chain exceeds the maximum hop count.
  */
 const authFollowRedirects = async ({
@@ -345,12 +374,12 @@ const authFollowRedirects = async ({
   limits,
   remaining = MAX_REDIRECTS,
   url,
-}: FollowRedirectsOptions): Promise<{ data: string; url: string }> => {
+}: FollowRedirectsOptions): Promise<LandingPage> => {
   if (remaining <= 0) {
     throw new Error(`Too many redirects (max ${String(MAX_REDIRECTS)})`)
   }
   if (url.startsWith(REDIRECT_URI)) {
-    return { data: '', url }
+    return { data: '', status: 0, url }
   }
   const response = await authRequest({ jar, limits, method: 'get', url })
   const redirectTarget = extractRedirectTarget(response, url)
@@ -362,7 +391,7 @@ const authFollowRedirects = async ({
       url: redirectTarget,
     })
   }
-  return { data: response.data, url }
+  return { data: response.data, status: response.status, url }
 }
 
 /**
@@ -401,15 +430,41 @@ const par = async ({
     .request_uri
 }
 
-// The Cognito hosted UI re-renders the login page with its reason in an
-// `errorMessage` element when it refuses a submission.
-const refusedSubmissionMessage = (html: string): string => {
+// The Cognito hosted UI writes why it refused a submission in an
+// `errorMessage` element of its login page. An address in it is blanked:
+// the sentence goes to the log.
+const readRefusalReason = (html: string): string => {
   const match =
-    /(?:id|class)="errorMessage[^"]*"[^>]*>(?<message>[^<]*)</u.exec(html)
-  const reason = match?.groups?.message?.trim() ?? ''
-  return reason === ''
-    ? 'Credential submission was not redirected'
-    : `MELCloud Home rejected the sign-in: ${reason}`
+    /(?:id|class)="errorMessage[^"]*"[^>]*>\s*(?<message>[^\s<][^<]*)</u.exec(
+      html,
+    )
+  const words = match?.groups?.message?.trim().split(/\s+/u) ?? []
+  return words.map((word) => (word.includes('@') ? REDACTED : word)).join(' ')
+}
+
+// What a submission that yields no authorization code came to: a refusal,
+// worded by the page it stopped at when that says why, and by `message`
+// otherwise. A page the server could not serve for now is none, and
+// neither is a lockout: both leave the pair unjudged.
+const toSignInFailure = (
+  { data, status, url }: LandingPage,
+  message: string,
+): AuthenticationError | HttpError => {
+  const reason = readRefusalReason(data)
+  if (reason === '' && TEMPORARY_STATUSES.has(status)) {
+    // The address without its query, which is the flow's state, and no
+    // body: the page may echo the address typed into it.
+    const { origin, pathname } = new URL(url)
+    return toHttpError(
+      { url: `${origin}${pathname}` },
+      { data: '', headers: {}, status },
+    )
+  }
+  const refusal =
+    reason === '' ? message : `MELCloud Home rejected the sign-in: ${reason}`
+  return LOCKOUT_REASON.test(refusal)
+    ? new AuthenticationThrottledError(refusal, { retryAfter: LOCKOUT })
+    : new AuthenticationError(refusal)
 }
 
 /**
@@ -456,7 +511,10 @@ const submitCredentials = async ({
     // A re-rendered login page instead of a redirect is Cognito refusing
     // the credentials: classified so the login backoff engages instead of
     // hammering doomed sign-ins on every sync.
-    throw new AuthenticationError(refusedSubmissionMessage(submitResponse.data))
+    throw toSignInFailure(
+      { data: submitResponse.data, status: submitResponse.status, url: action },
+      'Credential submission was not redirected',
+    )
   }
   return resolveUrl({ base: action, location: callbackLocation })
 }
@@ -476,13 +534,14 @@ const extractAuthorizationCode = async (
   jar: CookieJar,
   limits: RequestLimits,
 ): Promise<string> => {
-  const { url } = await authFollowRedirects({ jar, limits, url: callbackUrl })
-  const { host, pathname, protocol, searchParams } = new URL(url)
+  const landing = await authFollowRedirects({ jar, limits, url: callbackUrl })
+  const { host, pathname, protocol, searchParams } = new URL(landing.url)
   const code = searchParams.get('code')
   if (code === null) {
     // The IdP concluded the flow without granting a code — a refusal, not
-    // a transport failure. The landing spot and the OIDC error params
-    // carry the actual reason (query values other than these never leak).
+    // a transport failure. A refused pair is sent BACK to the login page,
+    // which holds the reason; elsewhere the landing spot and the OIDC
+    // error params carry it (query values other than these never leak).
     const oidcError = searchParams.get('error')
     const description = searchParams.get('error_description')
     const details = [
@@ -490,7 +549,8 @@ const extractAuthorizationCode = async (
       ...(oidcError === null ? [] : [`error=${oidcError}`]),
       ...(description === null ? [] : [description]),
     ].join('; ')
-    throw new AuthenticationError(
+    throw toSignInFailure(
+      landing,
       `No authorization code in callback (${details})`,
     )
   }

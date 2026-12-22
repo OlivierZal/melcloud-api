@@ -182,16 +182,22 @@ export const classicHeatModes: ReadonlySet<ClassicOperationMode> = new Set([
 ])
 
 /**
- * ATW device real-time operation state.
+ * ATW device real-time operation state: the operating mode of the FTC
+ * controller. A defrost cycle is not one of them, and goes on under any:
+ * `ClassicListDeviceDataAtw.DefrostMode` is what tells it, on Classic
+ * alone.
  * @category Constants
  */
 export const ClassicOperationModeState = {
   cooling: 3,
-  defrost: 5,
   /**
    * Domestic hot water — the heat pump is currently heating the tank.
    */
   dhw: 1,
+  /**
+   * Freeze stat — the heat pump is protecting the installation from frost.
+   */
+  freezeStat: 5,
   heating: 2,
   idle: 0,
   /**
@@ -233,7 +239,12 @@ export type ClassicOperationModeStateHotWater =
  */
 export const ClassicOperationModeStateZone = {
   cooling: 'cooling',
-  defrost: 'defrost',
+  /**
+   * Freeze stat — the heat pump is protecting the installation from frost.
+   * The value predates the reading of that mode and says another thing:
+   * consumers have it stored.
+   */
+  freezeStat: 'defrost',
   heating: 'heating',
   idle: 'idle',
   /**
@@ -254,11 +265,16 @@ export type ClassicOperationModeStateZone =
  */
 export const HomeAtwOperationalState = {
   cooling: 'cooling',
-  defrost: 'defrost',
   /**
    * Domestic hot water — the heat pump is currently heating the tank.
    */
   dhw: 'dhw',
+  /**
+   * Freeze stat — the heat pump is protecting the installation from frost.
+   * The value predates the reading of that mode and says another thing:
+   * consumers have it stored.
+   */
+  freezeStat: 'defrost',
   heating: 'heating',
   idle: 'idle',
   /**

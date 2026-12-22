@@ -42,8 +42,6 @@ export type {
   ClassicFrostProtectionPostData,
   ClassicGetDeviceData,
   ClassicGetDeviceDataParams,
-  ClassicGetGroupData,
-  ClassicGetGroupPostData,
   ClassicGroupState,
   ClassicHolidayModeData,
   ClassicHolidayModeLocation,
@@ -215,6 +213,7 @@ export {
   HomeDevice,
   HomeRegistry,
   isClassicDeviceOfType,
+  readAnsweredSilence,
   STALE_COMMUNICATION_HOURS,
   STALE_DISCONNECTION_HOURS,
 } from './entities/index.ts'

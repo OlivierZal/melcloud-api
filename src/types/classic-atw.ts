@@ -41,7 +41,7 @@ export interface ClassicEnergyDataAtw {
 /**
  * ATW hot water state derived from device data — the cross-dialect
  * {@link AtwHotWaterState} kept precise: the Classic wire always
- * carries the eco flag and the reported tank maximum.
+ * carries the eco flag, the reported tank maximum and the temperatures.
  * @category Types
  */
 export interface ClassicHotWaterState extends AtwHotWaterState {
@@ -53,6 +53,14 @@ export interface ClassicHotWaterState extends AtwHotWaterState {
    * Reported tank maximum, in °C.
    */
   readonly maxTankTemperature: number
+  /**
+   * Tank-water setpoint, in °C.
+   */
+  readonly setTankWaterTemperature: number
+  /**
+   * Last-reported tank-water temperature, in °C.
+   */
+  readonly tankWaterTemperature: number
 }
 
 /**
@@ -163,7 +171,7 @@ export type ClassicZoneAtw = 'Zone1' | 'Zone2'
  * Aggregated heating/cooling state for one zone of an ATW device,
  * derived from `ListDevices` data — the cross-dialect
  * {@link AtwZoneState} kept precise: the Classic wire always carries
- * the flag refinements the Home wire lacks.
+ * the temperatures and the flag refinements the Home wire lacks.
  * @category Types
  */
 export interface ClassicZoneState extends AtwZoneState {
@@ -187,4 +195,12 @@ export interface ClassicZoneState extends AtwZoneState {
    * Whether the zone is in a heating mode.
    */
   readonly isInHeatMode: boolean
+  /**
+   * Last-reported room temperature of the zone, in °C.
+   */
+  readonly roomTemperature: number
+  /**
+   * Zone setpoint, in °C.
+   */
+  readonly setTemperature: number
 }

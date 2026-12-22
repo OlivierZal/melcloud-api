@@ -60,8 +60,8 @@ export const atwOperationalStateFromClassic: Record<
   HomeAtwOperationalState
 > = {
   [ClassicOperationModeState.cooling]: HomeAtwOperationalState.cooling,
-  [ClassicOperationModeState.defrost]: HomeAtwOperationalState.defrost,
   [ClassicOperationModeState.dhw]: HomeAtwOperationalState.dhw,
+  [ClassicOperationModeState.freezeStat]: HomeAtwOperationalState.freezeStat,
   [ClassicOperationModeState.heating]: HomeAtwOperationalState.heating,
   [ClassicOperationModeState.idle]: HomeAtwOperationalState.idle,
   [ClassicOperationModeState.legionellaPrevention]:
