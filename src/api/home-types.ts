@@ -166,8 +166,8 @@ export interface HomeAPISettings extends BaseAPISettings {
   readonly accessToken?: string | null
   /**
    * Since when each disconnected unit has been, a JSON object of instants
-   * by unit id: what keeps a unit cut off for more than a day unavailable
-   * across a restart.
+   * by unit id: what keeps a unit that reads unavailable so across a
+   * restart, instead of available until the wait has run again.
    */
   readonly disconnections?: string | null
   /**

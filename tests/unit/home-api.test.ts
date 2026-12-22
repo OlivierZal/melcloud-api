@@ -29,7 +29,7 @@ import type {
   HomeErrorLogEntry,
   HomeReportData,
 } from '../../src/types/index.ts'
-import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../../src/entities/types.ts'
 import { EntityNotFoundError } from '../../src/errors/index.ts'
 import {
   type HttpResponse,
@@ -3631,7 +3631,7 @@ describe('melcloud home API', () => {
 
       expect(logger.log).toHaveBeenCalledWith(
         '[Home]',
-        'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
+        'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 1 h of continuous disconnection',
       )
       expect(unitLines(logger)).toHaveLength(1)
       expect(unitLines(logger).join('\n')).not.toContain(
@@ -3643,14 +3643,14 @@ describe('melcloud home API', () => {
       const logger = createLogger()
       const api = await createReadingAtw(logger, false)
       clock.mockReturnValue(
-        start.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 }),
+        start.add({ hours: STALE_DISCONNECTION_HOURS, minutes: 1 }),
       )
       await fetchReadingAtw(api, false)
       await fetchReadingAtw(api, false)
 
       expect(logger.error).toHaveBeenCalledWith(
         '[Home]',
-        'ATW unit device-2 has read disconnected for over 24 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
+        'ATW unit device-2 has read disconnected for over 1 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
       )
       expect(logger.error).toHaveBeenCalledTimes(1)
     })
@@ -3730,14 +3730,14 @@ describe('melcloud home API', () => {
         const store = persistedSessionStore()
         await createReadingAtw(createLogger(), false, { store })
         clock.mockReturnValue(
-          start.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 }),
+          start.add({ hours: STALE_DISCONNECTION_HOURS, minutes: 1 }),
         )
         const logger = createLogger()
         await createReadingAtw(logger, false, { store })
 
         expect(logger.error).toHaveBeenCalledWith(
           '[Home]',
-          'ATW unit device-2 has read disconnected for over 24 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
+          'ATW unit device-2 has read disconnected for over 1 h, since 2026-10-02T10:00:00Z; it now reads unavailable',
         )
         expect(unitLines(logger)).toHaveLength(1)
       })
@@ -3745,12 +3745,12 @@ describe('melcloud home API', () => {
       it('opens its log on a streak inside the window, dated from its start', async () => {
         const store = persistedSessionStore()
         await createReadingAtw(createLogger(), false, { store })
-        clock.mockReturnValue(start.add({ hours: 3 }))
+        clock.mockReturnValue(start.add({ minutes: 30 }))
         const logger = createLogger()
         await createReadingAtw(logger, false, { store })
 
         expect(unitLines(logger)).toStrictEqual([
-          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
+          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 1 h of continuous disconnection',
         ])
         expect(storedDisconnections(store)).toBe(stored)
       })
@@ -3796,7 +3796,7 @@ describe('melcloud home API', () => {
         await fetchReadingAtw(api, true)
 
         expect(unitLines(logger)).toStrictEqual([
-          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 24 h of continuous disconnection',
+          'ATW unit device-2 reads disconnected (isConnected: false) since 2026-10-02T10:00:00Z; it reads unavailable after 1 h of continuous disconnection',
           'ATW unit device-2 reads connected again after 1 h 0 min (1 disconnected sync)',
         ])
       })

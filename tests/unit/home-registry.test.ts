@@ -6,7 +6,7 @@ import {
   type TypedHomeDeviceData,
   HomeRegistry,
 } from '../../src/entities/home-registry.ts'
-import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../../src/entities/types.ts'
 import { Temporal } from '../../src/temporal.ts'
 import {
   homeBuildingRef,
@@ -25,7 +25,7 @@ const atwReading = (isConnected: boolean): TypedHomeDeviceData =>
 const pastStaleWindow = (
   since: Temporal.PlainDateTime,
 ): Temporal.PlainDateTime =>
-  since.add({ hours: STALE_COMMUNICATION_HOURS, minutes: 1 })
+  since.add({ hours: STALE_DISCONNECTION_HOURS, minutes: 1 })
 
 describe('home device registry', () => {
   it('should sync new devices', () => {
@@ -154,7 +154,7 @@ describe('home device registry', () => {
 
   // The sync answers the EDGES a unit's `isConnected` streak crosses, and
   // only those: the API client logs each one, so a steady state — connected
-  // or a day into a disconnection — must stay silent, while a flag that
+  // or hours into a disconnection — must stay silent, while a flag that
   // flaps is reported as the open/close pairs it produces.
   describe('connectivity transitions', () => {
     it('opens a streak with one `disconnected`, the constructing payload included', () => {

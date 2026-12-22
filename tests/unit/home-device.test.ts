@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { HomeDeviceType } from '../../src/constants.ts'
 import { HomeDevice } from '../../src/entities/home-device.ts'
-import { STALE_COMMUNICATION_HOURS } from '../../src/entities/types.ts'
+import { STALE_DISCONNECTION_HOURS } from '../../src/entities/types.ts'
 import { Temporal } from '../../src/temporal.ts'
 import {
   homeAtwDevice,
@@ -11,13 +11,17 @@ import {
   homeDevice,
 } from '../home-fixtures.ts'
 
+const MINUTES_PER_HOUR = 60
+const HALF_THE_WAIT = (STALE_DISCONNECTION_HOURS * MINUTES_PER_HOUR) / 2
+const PAST_THE_WAIT = STALE_DISCONNECTION_HOURS * MINUTES_PER_HOUR + 1
+
 // A unit that joins over a streak an earlier client left open.
 const joinSince = (
-  hoursAgo: number,
+  minutesAgo: number,
   isConnected: boolean,
 ): { device: HomeDevice; since: Temporal.PlainDateTime } => {
   const since = Temporal.Now.plainDateTimeISO('UTC').subtract({
-    hours: hoursAgo,
+    minutes: minutesAgo,
   })
   const device = new HomeDevice({
     building: homeBuildingRef(),
@@ -108,7 +112,7 @@ describe('home device entity', () => {
   // the wrapper says at once where it stands.
   describe('over a streak an earlier client left open', () => {
     it('goes on from its start inside the stale window', () => {
-      const { device, since } = joinSince(1, false)
+      const { device, since } = joinSince(HALF_THE_WAIT, false)
 
       expect(device.disconnectedSince).toBe(since)
       expect(device.initialTransition).toStrictEqual({
@@ -118,14 +122,14 @@ describe('home device entity', () => {
     })
 
     it('reads `stale` at once past the window, and once', () => {
-      const { device, since } = joinSince(STALE_COMMUNICATION_HOURS + 1, false)
+      const { device, since } = joinSince(PAST_THE_WAIT, false)
 
       expect(device.initialTransition).toStrictEqual({ kind: 'stale', since })
       expect(device.sync(device.data, true, homeBuildingRef())).toBeNull()
     })
 
     it('closes it, no sync counted, for a unit that came back in between', () => {
-      const { device, since } = joinSince(1, true)
+      const { device, since } = joinSince(HALF_THE_WAIT, true)
 
       expect(device.disconnectedSince).toBeNull()
       expect(device.initialTransition).toStrictEqual({

@@ -216,6 +216,7 @@ export {
   HomeRegistry,
   isClassicDeviceOfType,
   STALE_COMMUNICATION_HOURS,
+  STALE_DISCONNECTION_HOURS,
 } from './entities/index.ts'
 export {
   type HomeFanSpeed,
