@@ -1843,9 +1843,10 @@ whenever an overlay changes:
   `wireNamingFiles`, the ten globs of the layers that
   speak to MELCloud (the strict core applies to the rest); the
   `classic-flags.ts` no-magic-numbers ledger; `webviewFloorBlock` over
-  the eleven-module browser-reachable closure; and the
-  `require-unicode-regexp` `u` pin over all of `src` (the last two are
-  argued under Lint doctrine below).
+  the fourteen-module browser-reachable closure (ten flat subpath
+  modules, `utils.ts`, and the `types/` barrel with `hour.ts` and
+  `result.ts`); and the `require-unicode-regexp` `u` pin over all of
+  `src` (the last two are argued under Lint doctrine below).
 - `vitest.config.ts`: the decorator transform pairing (`oxc: false` +
   `plugins: [swcPlugin]`, the shape the configs README prescribes), the
   coverage `include` (`src/**/*.ts`) and the test `include`
@@ -1927,8 +1928,26 @@ that re-derives it, never by hand.
   top of that to the browser-reachable closure alone: the flat subpath
   modules plus their value-import closure, held against drift by
   `tests/unit/webview-floor.test.ts`, which recomputes the closure and
-  fails in both directions. Node-only layers (facades, entities, HTTP,
-  observability) keep the modern-API freedom the device Node allows.
+  fails in both directions. Two answers are compared there, each from
+  the tool that owns it: the lint says which files it floors,
+  TypeScript which modules a file takes a VALUE from, by an import, a
+  re-export or a dynamic import, in whatever directory it lands. An
+  `import type` or `export type` declaration erases and is free; an
+  inline `type` specifier is not, its statement stays. A package is
+  not followed, being its own repository's to floor (`temporal.ts`
+  re-exports the core's `/temporal`, on the floor there). Until
+  2026-12-23 the test read the flat `import` statements alone, by
+  regex, and the list as text, whether the lint applied it or not:
+  `utils.ts` took `HOURS` and `ok` through the `types/` barrel unseen,
+  so that barrel, `hour.ts` and `result.ts` were reachable by a value
+  and linted for Node alone. Nothing of them was in a page (esbuild
+  drops what no export touches, measured that day) and nothing in them
+  was above the floor; the three joined the list. A value re-export
+  added to the `types/` barrel now brings its module onto the floor
+  with it. The test loads the lint's config, so it needs the install
+  floor like the lint does.
+  Node-only layers (facades, entities, HTTP, observability) keep the
+  modern-API freedom the device Node allows.
 
 - Code adapts to the rules, never the reverse. Never add a disable — not
   inline, not through config options or ignore regexes: refactor until the
