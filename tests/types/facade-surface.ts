@@ -14,9 +14,20 @@
  * is documented as taking every Classic facade, both dialects' device
  * facades and the Home building facade, and a host hands it the
  * published types, which no test of this repository does.
+ *
+ * So is the group contract: `combineAtaGroups` takes the zone facades,
+ * both dialects' ATA device facades and the Home building facade, and
+ * the tests build the Classic CLASSES, never the interfaces a host
+ * holds. `getTemperatureRange` took `null` on six declarations in
+ * 65.0.0; the published ATA device interface, left without it, stopped
+ * being a group and nothing else failed. The zone and the building
+ * follow from the contract being picked off the zone facade: they are
+ * listed so that the table is the whole list, whatever the contract is
+ * cut from later.
  * @packageDocumentation
  */
 import type { ClassicDeviceType } from '../../src/constants.ts'
+import type { AtaGroup } from '../../src/facades/ata-group-union.ts'
 import type { ClassicBuildingFacade as BuildingClass } from '../../src/facades/classic-building.ts'
 import type { ClassicDeviceAtaFacade as AtaClass } from '../../src/facades/classic-device-ata.ts'
 import type { ClassicDeviceAtwFacade as AtwClass } from '../../src/facades/classic-device-atw.ts'
@@ -34,6 +45,14 @@ import type { HomeBuildingFacade } from '../../src/facades/home-building.ts'
 import type { HomeDeviceAtaFacade } from '../../src/facades/home-device-ata.ts'
 import type { HomeDeviceAtwFacade } from '../../src/facades/home-device-atw.ts'
 import type { SettingsTarget } from '../../src/facades/settings-union.ts'
+
+/**
+ * Fails to instantiate when a published facade stops answering the
+ * group contract, and the compiler error names the member that no
+ * longer fits.
+ * @template TFacade - A facade a host hands to `combineAtaGroups`.
+ */
+type AnswersAtaGroup<TFacade extends AtaGroup> = TFacade
 
 /**
  * Fails to instantiate when a published facade stops answering the
@@ -61,6 +80,14 @@ type UnpublishedMembers<TClass, TInterface> = Exclude<
   keyof TClass,
   keyof TInterface
 >
+
+export type AtaGroupSurface = [
+  AnswersAtaGroup<ClassicZoneFacade>,
+  AnswersAtaGroup<BuildingInterface>,
+  AnswersAtaGroup<AtaInterface>,
+  AnswersAtaGroup<HomeBuildingFacade>,
+  AnswersAtaGroup<HomeDeviceAtaFacade>,
+]
 
 export type AtaSurface = NothingUnpublished<
   UnpublishedMembers<AtaClass, AtaInterface>

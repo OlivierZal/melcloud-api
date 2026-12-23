@@ -61,6 +61,8 @@ const SYNCED_FAN_SPEED = 3
 const SYNCED_SETPOINT = 21
 const ANSWERED_FAN_SPEED = 5
 const ANSWERED_SETPOINT = 23.5
+const LISTED_MAXIMUM = 31
+const OVER_EVERY_RANGE = 40
 
 // Built afresh for each answer: the registry keeps what a listing
 // hands it, and a write then updates it in place.
@@ -224,6 +226,21 @@ describe('a MELCloud Classic write on the wire', () => {
 
     expect(sentRequests()).toStrictEqual([`post ${GROUP_WRITE_PATH}`])
     expect(unit.data.SetTemperature).toBe(SYNCED_SETPOINT + 1)
+  })
+
+  // The range that holds a group write is read off the synced units:
+  // held, the write is still one request, and what the members take is
+  // what the POST carried.
+  it("sends a group write held to its units' range as one POST, its members taking what was sent", async () => {
+    const { building, unit } = await facades()
+
+    await building.updateGroupState({ SetTemperature: OVER_EVERY_RANGE })
+
+    expect(sentRequests()).toStrictEqual([`post ${GROUP_WRITE_PATH}`])
+    expect(requestSpy.mock.lastCall?.[0].data).toMatchObject({
+      State: { SetTemperature: LISTED_MAXIMUM },
+    })
+    expect(unit.data.SetTemperature).toBe(LISTED_MAXIMUM)
   })
 
   it('sends a power write as one POST, its members taking what was sent', async () => {

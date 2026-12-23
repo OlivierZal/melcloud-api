@@ -164,7 +164,7 @@ export type ClassicOperationMode =
   (typeof ClassicOperationMode)[keyof typeof ClassicOperationMode]
 
 /**
- * ATA operation modes that produce cooling output (auto, cool, dry).
+ * ATA operation modes that can cool (auto, cool, dry).
  * @category Constants
  */
 export const classicCoolModes: ReadonlySet<ClassicOperationMode> = new Set([
@@ -173,7 +173,7 @@ export const classicCoolModes: ReadonlySet<ClassicOperationMode> = new Set([
   ClassicOperationMode.dry,
 ])
 /**
- * ATA operation modes that produce heating output (auto, heat).
+ * ATA operation modes that can heat (auto, heat).
  * @category Constants
  */
 export const classicHeatModes: ReadonlySet<ClassicOperationMode> = new Set([
@@ -332,20 +332,25 @@ export type ClassicOperationModeZone =
   (typeof ClassicOperationModeZone)[keyof typeof ClassicOperationModeZone]
 
 /**
- * ATA set-temperature limits in °C (universal across all ATA models).
+ * ATA set-temperature limits in °C, as the units read so far advertise
+ * them: every air-to-air unit read on 2026-12-23, on MELCloud Classic
+ * and MELCloud Home, did. Each unit states its own bounds,
+ * which a model may set elsewhere: read `getTemperatureRange` on a
+ * device or a group facade first, and fall back on these where it
+ * answers no range.
  * @category Constants
  */
 export const ClassicTemperature = {
   /**
-   * Minimum target temperature when the device is in a cooling-capable mode.
+   * Minimum target temperature in a mode that can cool (auto, cool, dry).
    */
   coolingMin: 16,
   /**
-   * Maximum target temperature across all modes.
+   * Maximum target temperature in every mode.
    */
   max: 31,
   /**
-   * Minimum target temperature in heating/auto/dry/fan modes.
+   * Minimum target temperature in the other modes (heat, fan).
    */
   min: 10,
 } as const

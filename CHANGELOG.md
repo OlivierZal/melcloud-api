@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [65.0.0] - 2026-12-23
+
+### Added
+
+- **A group answers the setpoint range its units share.** `getTemperatureRange(mode)` is on the facade of a MELCloud Classic building, floor or area, on the facade of a MELCloud Home building, and on what `combineAtaGroups` returns: `{ min, max }` in °C, for the mode named or, with none, for the mode each unit is in. It is `null` when the air-to-air units do not all resolve the same range (units in modes of different ranges, one that is off included, or units of different bounds), and when there is none. What `combineAtaGroups` returns answers a range only when every group answers the same one. It reads what the units held at the last sync, or after the last write, and sends no request. A host reads a group's bounds there first, and falls back on `ClassicTemperature` only where it answers `null`.
+- `getTemperatureRange` takes `null` for no mode named, on a unit as on a group: the mode of a group state is handed over as it was read, `null` where the units differ.
+
+### Fixed
+
+- **A group write on MELCloud Classic holds its setpoint within the range the units share.** A building, a floor or an area sends one setpoint to all its units, and sent it on the half degree with no bounds. In the field, MELCloud shows a setpoint outside a unit's bounds for a few minutes, then the one the unit held before: the change is lost on that unit. No write was made to measure it. The setpoint is now brought within the range the units share, for the mode the write names or, with none, for the mode each unit held at the last sync, or after the last write. When they share none, it is sent as given, on the half degree, as before. It is still one request. What is sent can therefore differ from what was asked, and the registry models take what was sent: a host that shows a setpoint after a group write reads the group, which sends no request. A MELCloud Home building already held each unit within its own range.
+- **Bounds that are no range hold nothing.** A unit listed without one of its bounds, or with a lower bound that is not under the upper one, had its setpoint clamped all the same: to no number at all for a missing bound, to the upper bound whatever was asked for bounds the wrong way round. `getTemperatureRange` and `rangeForHomeMode` now answer `null` for such a pair, and for one with a bound that is not a finite number (a numeral in a string was clamped to the number it reads as): the setpoint is sent as given, on the half degree. They answer `null` as well for a mode that is none and names what every object holds (`constructor`), where they answered `undefined`: a write that named such a mode threw a `TypeError` before any request, on both APIs, and is now sent as given, on the half degree.
+
+### Changed
+
+- **BREAKING**: `AtaGroup` and `ClassicZoneFacade` require `getTemperatureRange`. Every facade that answers `getGroup` has it: a MELCloud Classic building, floor or area, an air-to-air unit on either API, a MELCloud Home building, and what `combineAtaGroups` returns. A host that builds one itself, to wrap a group or as a test double, adds the new member. `getTemperatureRange` on `ClassicDeviceAtaFacade` takes `null` too: a double that spells the type of that parameter adds `| null`, or leaves the parameter untyped.
+- `ClassicTemperature` is documented as what the units read so far advertise, a fallback where a facade answers no range, and no longer as limits that hold for every unit.
+
 ## [64.0.0] - 2026-12-22
 
 ### Added
@@ -1238,7 +1255,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v64.0.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v65.0.0...HEAD
+[65.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v64.0.0...v65.0.0
 [64.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...v64.0.0
 [63.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...v63.3.0
 [63.2.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.1.0...v63.2.0

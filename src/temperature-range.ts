@@ -59,19 +59,36 @@ const BOUNDS_KEY_BY_MODE: Record<
   Heat: 'heatFan',
 }
 
+// A pair is a range when both ends are finite and the lower one is under
+// the upper one. Nothing validates the payload a Classic unit is listed
+// with, so the type's `number` is a promise the wire never made.
+const toRange = (range: TemperatureRange): TemperatureRange | null => {
+  const { max, min } = range
+  return Number.isFinite(min) && Number.isFinite(max) && min < max
+    ? range
+    : null
+}
+
 /**
  * Resolves the bounds enforced for a Home operation mode.
  * @param bounds - The unit's three advertised intervals.
  * @param mode - The Home operation mode to resolve.
  * @returns The interval for that mode, or `null` when the mode is
- * outside the known vocabulary — unknown wire values pass through
- * unclamped rather than borrowing another mode's bounds.
+ * outside the known vocabulary, or when the pair advertised for it is
+ * no interval (an end missing or not finite, or the lower end not
+ * under the upper one): the setpoint then passes through unclamped
+ * rather than borrowing another mode's bounds, or being clamped to no
+ * number at all.
  * @category Facades
  */
 export const rangeForHomeMode = (
   bounds: AtaTemperatureBounds,
   mode: HomeOperationMode,
-): TemperatureRange | null => {
-  const key = BOUNDS_KEY_BY_MODE[mode] as keyof AtaTemperatureBounds | undefined
-  return key === undefined ? null : bounds[key]
-}
+): TemperatureRange | null =>
+  // A mode is a string among the table's OWN keys. Nothing validates
+  // it on the wire: a plain read answers for every name an object
+  // inherits (`constructor`, `toString`), and a value that is no
+  // string is read as the key it coerces to (`['Heat']`), or throws.
+  typeof mode === 'string' && Object.hasOwn(BOUNDS_KEY_BY_MODE, mode)
+    ? toRange(bounds[BOUNDS_KEY_BY_MODE[mode]])
+    : null

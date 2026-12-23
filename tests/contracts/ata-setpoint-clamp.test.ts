@@ -2,7 +2,9 @@ import { cast, defined, mock } from '@olivierzal/api-core/testing'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  ClassicListDeviceDataAta,
   ClassicSetDevicePostData,
+  HomeAtaDeviceCapabilities,
   HomeAtaValues,
 } from '../../src/types/index.ts'
 import {
@@ -159,10 +161,12 @@ const describeAtaSetpointClampContract = (
 }
 
 const classicClampFacade = ({
+  bounds = {},
   hasHalfDegrees = true,
   held = 24,
   mode = ClassicOperationMode.heat,
 }: {
+  bounds?: Partial<ClassicListDeviceDataAta>
   hasHalfDegrees?: boolean
   held?: number
   mode?: ClassicOperationModeType
@@ -178,6 +182,7 @@ const classicClampFacade = ({
           HasHalfDegreeIncrements: hasHalfDegrees,
           OperationMode: mode,
           SetTemperature: held,
+          ...bounds,
         }),
       }),
     ],
@@ -202,8 +207,9 @@ const lastPostData = (
 const classicClampWrite = async (
   values: Parameters<ClassicDeviceAtaFacade['updateValues']>[0],
   hasHalfDegrees = true,
+  bounds: Partial<ClassicListDeviceDataAta> = {},
 ): Promise<number> => {
-  const { api, facade } = classicClampFacade({ hasHalfDegrees })
+  const { api, facade } = classicClampFacade({ bounds, hasHalfDegrees })
   await facade.updateValues(values)
   return lastPostData(api).SetTemperature
 }
@@ -211,12 +217,13 @@ const classicClampWrite = async (
 const homeClampWrite = async (
   values: Parameters<HomeDeviceAtaFacade['updateValues']>[0],
   hasHalfDegrees = true,
+  bounds: Partial<HomeAtaDeviceCapabilities> = {},
 ): Promise<number> => {
   const api = createMockHomeApi()
   const facade = new HomeDeviceAtaFacade(
     api,
     homeDevice({
-      capabilities: { hasHalfDegreeIncrements: hasHalfDegrees },
+      capabilities: { hasHalfDegreeIncrements: hasHalfDegrees, ...bounds },
       id: 'contract-clamp',
     }),
   )
@@ -399,6 +406,103 @@ describe('ataSetpointClamp — out-of-vocabulary mode goes unclamped', () => {
   it('home still puts an unclamped setpoint on the half degree', async () => {
     await expect(
       homeClampWrite(cast({ operationMode: 'Mystery', setTemperature: 50.4 })),
+    ).resolves.toBe(50.5)
+  })
+
+  // A mode is a wire string nothing validates, and every object answers
+  // for the names it inherits: such a name is no mode either, where a
+  // plain read of the mode table found a member and threw on it. A
+  // value that is no string is none either: a property read takes the
+  // key it coerces to (a one-element array reads as its element), and
+  // throws on an object no key can be read off.
+  const noModes: readonly { readonly label: string; readonly mode: unknown }[] =
+    [
+      { label: 'constructor', mode: 'constructor' },
+      { label: 'toString', mode: 'toString' },
+      { label: '__proto__', mode: '__proto__' },
+      { label: 'a one-element array', mode: ['Heat'] },
+      { label: 'an object no key can be read off', mode: { toString: 0 } },
+    ]
+
+  it.each(noModes)(
+    'reads $label as no mode on both dialects',
+    async ({ mode }) => {
+      const home = new HomeDeviceAtaFacade(
+        createMockHomeApi(),
+        homeDevice({ id: 'contract-inherited' }),
+      )
+
+      expect(home.getTemperatureRange(cast(mode))).toBeNull()
+      expect(
+        classicClampFacade().facade.getTemperatureRange(cast(mode)),
+      ).toBeNull()
+      await expect(
+        homeClampWrite(cast({ operationMode: mode, setTemperature: 50 })),
+      ).resolves.toBe(50)
+    },
+  )
+})
+
+// Nothing validates the payload a Classic unit is listed with, and the
+// two ends of a Home pair are only known to be numbers: a pair that is
+// no interval holds nothing. The setpoint goes out as asked, on its
+// half degree. Clamped all the same, an end that is missing made it
+// `NaN`, which the wire spells `null`, and ends the wrong way round
+// sent the upper one whatever was asked.
+describe('ataSetpointClamp — bounds that are no interval hold nothing', () => {
+  beforeEach(resetHomeDevices)
+
+  const classicBounds: readonly {
+    readonly bounds: Partial<ClassicListDeviceDataAta>
+    readonly label: string
+  }[] = [
+    // The deliberate type breach: an end that is missing, `null` or no
+    // number is exactly what the compiled types refuse. Each end is
+    // breached alone, beside a sound one: a comparison coerces (`null`
+    // is under 31, 10 is under `'31'`), so only the check of that end
+    // refuses the pair. An infinite end is a number to the compiler and
+    // to a `typeof`, and in order with the other one: only "finite"
+    // refuses it.
+    { bounds: cast({ MinTempHeat: undefined }), label: 'no lower end' },
+    { bounds: cast({ MaxTempHeat: undefined }), label: 'no upper end' },
+    { bounds: cast({ MinTempHeat: null }), label: 'a null lower end' },
+    {
+      bounds: cast({ MaxTempHeat: '31' }),
+      label: 'an upper end that is no number',
+    },
+    {
+      bounds: { MinTempHeat: Number.NEGATIVE_INFINITY },
+      label: 'an infinite lower end',
+    },
+    {
+      bounds: { MaxTempHeat: Number.POSITIVE_INFINITY },
+      label: 'an infinite upper end',
+    },
+    { bounds: { MaxTempHeat: 0, MinTempHeat: 0 }, label: 'zeroed ends' },
+    {
+      bounds: { MaxTempHeat: 10, MinTempHeat: 31 },
+      label: 'ends the wrong way round',
+    },
+  ]
+
+  it.each(classicBounds)(
+    'classic sends the setpoint as asked over $label',
+    async ({ bounds }) => {
+      await expect(
+        classicClampWrite({ SetTemperature: 50.4 }, true, bounds),
+      ).resolves.toBe(50.5)
+      expect(
+        classicClampFacade({ bounds }).facade.getTemperatureRange(),
+      ).toBeNull()
+    },
+  )
+
+  it('home sends the setpoint as asked over ends the wrong way round', async () => {
+    await expect(
+      homeClampWrite({ operationMode: 'Heat', setTemperature: 50.4 }, true, {
+        maxTempHeat: 10,
+        minTempHeat: 31,
+      }),
     ).resolves.toBe(50.5)
   })
 })

@@ -1,14 +1,7 @@
+import type { HomeOperationMode } from '../enum-mappings.ts'
+import type { TemperatureRange } from '../temperature-range.ts'
 import { type ClassicOperationMode, ClassicDeviceType } from '../constants.ts'
-import {
-  type HomeOperationMode,
-  operationModeFromClassic,
-} from '../enum-mappings.ts'
 import { tolerateNoChanges } from '../errors/index.ts'
-import {
-  type AtaTemperatureBounds,
-  type TemperatureRange,
-  rangeForHomeMode,
-} from '../temperature-range.ts'
 import {
   type ClassicEnergyDataAta,
   type ClassicGroupState,
@@ -18,7 +11,11 @@ import {
 } from '../types/index.ts'
 import { isValue, resolved } from '../utils.ts'
 import type { ClassicEnergyReportExtract } from './classic-types.ts'
-import { ataTemperatureStep, toAtaSetpoint } from './ata-setpoint.ts'
+import {
+  ataTemperatureStep,
+  classicAtaRange,
+  toAtaSetpoint,
+} from './ata-setpoint.ts'
 import { BaseDeviceFacade, makeEnergyExtract } from './classic-base-device.ts'
 import { classicAtaFlags } from './classic-flags.ts'
 import {
@@ -91,26 +88,6 @@ export class ClassicDeviceAtaFacade extends BaseDeviceFacade<
     'OutdoorTemperature',
   ]
 
-  // The dialect extractor: Classic spells the three advertised pairs in
-  // PascalCase, and the shared module resolves modes onto them.
-  get #bounds(): AtaTemperatureBounds {
-    const {
-      data: {
-        MaxTempAutomatic,
-        MaxTempCoolDry,
-        MaxTempHeat,
-        MinTempAutomatic,
-        MinTempCoolDry,
-        MinTempHeat,
-      },
-    } = this
-    return {
-      automatic: { max: MaxTempAutomatic, min: MinTempAutomatic },
-      coolDry: { max: MaxTempCoolDry, min: MinTempCoolDry },
-      heatFan: { max: MaxTempHeat, min: MinTempHeat },
-    }
-  }
-
   /**
    * Read this device's current state projected as a group state, treating
    * the device as a group of one: MELCloud's group endpoints only address
@@ -143,17 +120,16 @@ export class ClassicDeviceAtaFacade extends BaseDeviceFacade<
   /**
    * Setpoint bounds enforced for an operation mode — the cross-dialect
    * read: a caller needs no knowledge of which API backs the device.
-   * @param mode - Operation mode to resolve; defaults to the active one.
+   * @param mode - Operation mode to resolve; left out or `null`, the
+   * active one.
    * @returns The interval, or `null` for a mode outside the known
-   * vocabulary (the setpoint then goes unclamped).
+   * vocabulary, or one the unit advertises no interval for (the
+   * setpoint then goes unclamped).
    */
   public getTemperatureRange(
-    mode: ClassicOperationMode | HomeOperationMode = this.setData.OperationMode,
+    mode?: ClassicOperationMode | HomeOperationMode | null,
   ): TemperatureRange | null {
-    return rangeForHomeMode(
-      this.#bounds,
-      typeof mode === 'number' ? operationModeFromClassic[mode] : mode,
-    )
+    return classicAtaRange(this.data, mode ?? this.setData.OperationMode)
   }
 
   /**
