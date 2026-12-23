@@ -3,10 +3,12 @@ import { type Config, defineConfig } from 'eslint/config'
 
 // The browser-reachable closure: the flat subpath modules of the
 // export map plus their value-import closure (`utils.ts`, reached via
-// `enum-mappings.ts`). These are the modules the consuming apps bundle
-// into phone webviews, so the full es2023 API floor applies — not just
-// the `u`-flag step-down below. `tests/unit/webview-floor.test.ts`
-// recomputes the closure and fails when this list drifts from it.
+// `enum-mappings.ts`, and through it the `types/` barrel with the two
+// modules it re-exports a value from). These are the modules the
+// consuming apps bundle into phone webviews, so the full es2023 API
+// floor applies — not just the `u`-flag step-down below.
+// `tests/unit/webview-floor.test.ts` recomputes the closure and fails
+// when this list drifts from it.
 const WEBVIEW_FLOOR_FILES = [
   'src/atw-state.ts',
   'src/constants.ts',
@@ -17,6 +19,9 @@ const WEBVIEW_FLOOR_FILES = [
   'src/report.ts',
   'src/temperature-range.ts',
   'src/temporal.ts',
+  'src/types/hour.ts',
+  'src/types/index.ts',
+  'src/types/result.ts',
   'src/utils.ts',
   'src/zones.ts',
 ]
