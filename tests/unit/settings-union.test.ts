@@ -13,6 +13,8 @@ import { type Result, err, ok } from '../../src/types/index.ts'
 
 const STILL_PENDING = 'still pending'
 
+const LABELS = ['MELCloud Classic', 'MELCloud Home']
+
 const FROST = { isEnabled: true, max: 14, min: 10 }
 const FROST_UPDATE: ProtectionUpdate = { isEnabled: true, max: 12, min: 8 }
 const HOLIDAY = {
@@ -173,16 +175,21 @@ describe.each(SETTINGS)(
       )
     })
 
+    // The labels are the writes': a read that fails comes back as it
+    // is, and so does what a read throws, below.
     it('answers the first failed read in target order as is, never a fold of the targets that answered', async () => {
       const classicFailure = err({ kind: 'network' })
       const gate: PromiseWithResolvers<Result<unknown>> =
         Promise.withResolvers()
       const pending = read(
-        combineSettingsTargets([
-          answering(ok(state)),
-          reading(gate.promise).target,
-          answering(err({ kind: 'unauthorized' })),
-        ]),
+        combineSettingsTargets(
+          [
+            answering(ok(state)),
+            reading(gate.promise).target,
+            answering(err({ kind: 'unauthorized' })),
+          ],
+          { labels: LABELS },
+        ),
       )
       // Every pending microtask runs first: the later target's failure
       // has settled before the earlier target's.
@@ -214,10 +221,13 @@ describe.each(SETTINGS)(
       const gate: PromiseWithResolvers<Result<unknown>> =
         Promise.withResolvers()
       const pending = read(
-        combineSettingsTargets([
-          reading(gate.promise).target,
-          reading(Promise.reject(thrown)).target,
-        ]),
+        combineSettingsTargets(
+          [
+            reading(gate.promise).target,
+            reading(Promise.reject(thrown)).target,
+          ],
+          { labels: LABELS },
+        ),
       )
 
       await expect(pending).rejects.toBe(thrown)
@@ -274,6 +284,56 @@ describe.each(SETTINGS)(
 
       await expect(pending).rejects.toStrictEqual(
         new AggregateError([classicFailure, homeFailure], failureMessage),
+      )
+    })
+
+    // The failing target comes second: a label taken at the failure's
+    // place among the failures, not at its target's, would read the
+    // first.
+    it('rethrows the one failure under the label of its target, the failure kept as cause', async () => {
+      const failure = new Error('refused the write')
+      const failing = writing(Promise.reject(failure))
+      const combined = combineSettingsTargets([idleTarget(), failing.target], {
+        labels: LABELS,
+      })
+
+      await expect(write(combined)).rejects.toStrictEqual(
+        new Error('MELCloud Home: refused the write', { cause: failure }),
+      )
+    })
+
+    it('names the failure of a target combined alone', async () => {
+      const failure = new Error('refused the write')
+      const failing = writing(Promise.reject(failure))
+      const combined = combineSettingsTargets([failing.target], {
+        labels: ['MELCloud Home'],
+      })
+
+      await expect(write(combined)).rejects.toStrictEqual(
+        new Error('MELCloud Home: refused the write', { cause: failure }),
+      )
+    })
+
+    it('bundles several failures, each under the label of its target, in target order', async () => {
+      const classicFailure = new Error('refused the write')
+      const homeFailure = new Error('no answer')
+      const failingClassic = writing(Promise.reject(classicFailure))
+      const failingHome = writing(Promise.reject(homeFailure))
+      const combined = combineSettingsTargets(
+        [failingClassic.target, failingHome.target],
+        { labels: LABELS },
+      )
+
+      await expect(write(combined)).rejects.toStrictEqual(
+        new AggregateError(
+          [
+            new Error('MELCloud Classic: refused the write', {
+              cause: classicFailure,
+            }),
+            new Error('MELCloud Home: no answer', { cause: homeFailure }),
+          ],
+          failureMessage,
+        ),
       )
     })
   },

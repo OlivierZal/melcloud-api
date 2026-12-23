@@ -11,6 +11,7 @@ export type {
   ReportChartPieOptions,
   ReportQuery,
 } from './report-types.ts'
+export type { CombinationOptions } from './settle-writes.ts'
 
 export { type AtaGroup, combineAtaGroups } from './ata-group-union.ts'
 export { ClassicAreaFacade } from './classic-area.ts'

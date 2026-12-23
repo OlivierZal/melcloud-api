@@ -24,6 +24,11 @@
  * follow from the contract being picked off the zone facade: they are
  * listed so that the table is the whole list, whatever the contract is
  * cut from later.
+ *
+ * And so are the names a host gives a combination: an account's names
+ * kept as a readonly tuple, and a list that may be absent, which the
+ * family's hosts compile under `exactOptionalPropertyTypes`. Every test
+ * passes a plain array.
  * @packageDocumentation
  */
 import type { ClassicDeviceType } from '../../src/constants.ts'
@@ -45,6 +50,7 @@ import type { HomeBuildingFacade } from '../../src/facades/home-building.ts'
 import type { HomeDeviceAtaFacade } from '../../src/facades/home-device-ata.ts'
 import type { HomeDeviceAtwFacade } from '../../src/facades/home-device-atw.ts'
 import type { SettingsTarget } from '../../src/facades/settings-union.ts'
+import type { CombinationOptions } from '../../src/facades/settle-writes.ts'
 
 /**
  * Fails to instantiate when a published facade stops answering the
@@ -61,6 +67,13 @@ type AnswersAtaGroup<TFacade extends AtaGroup> = TFacade
  * @template TFacade - A facade a host hands to `combineSettingsTargets`.
  */
 type AnswersSettings<TFacade extends SettingsTarget> = TFacade
+
+/**
+ * Fails to instantiate when the names a host holds stop fitting a
+ * combination's options, and the compiler error names the property.
+ * @template TOptions - What a host passes a combination with its groups.
+ */
+type NamesCombination<TOptions extends CombinationOptions> = TOptions
 
 /**
  * Fails to instantiate when the mirror has drifted, and the compiler
@@ -100,6 +113,13 @@ export type AtwSurface = NothingUnpublished<
 export type BuildingSurface = NothingUnpublished<
   UnpublishedMembers<BuildingClass, BuildingInterface>
 >
+
+export type CombinationOptionsSurface = [
+  NamesCombination<{
+    readonly labels: readonly ['MELCloud Classic', 'MELCloud Home']
+  }>,
+  NamesCombination<{ readonly labels: undefined }>,
+]
 
 export type ErvSurface = NothingUnpublished<
   UnpublishedMembers<

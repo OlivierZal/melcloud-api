@@ -1,4 +1,9 @@
-import { cast, defined, mock } from '@olivierzal/api-core/testing'
+import {
+  cast,
+  createServerError,
+  defined,
+  mock,
+} from '@olivierzal/api-core/testing'
 import { type Mock, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ClassicAPIAdapter } from '../../src/api/classic-types.ts'
@@ -31,6 +36,11 @@ import {
   operationModeToClassic,
   verticalFromClassic,
 } from '../../src/enum-mappings.ts'
+import {
+  flattenFailures,
+  isKnownFailure,
+  joinFailures,
+} from '../../src/errors/index.ts'
 import {
   type AtaGroup,
   combineAtaGroups,
@@ -597,6 +607,42 @@ describe('ataGroup — an empty delta resolves on combined groups', () => {
     ).resolves.toBeUndefined()
     expect(zone.updateGroupState).not.toHaveBeenCalled()
     expect(building.api.updateValues).not.toHaveBeenCalled()
+  })
+})
+
+// What a host makes of a combined write that failed, on the real
+// facades. Each wire refuses in its own way: MELCloud Classic names the
+// field it rejects in an answer of success status, MELCloud Home
+// answers an error status. The combination throws each refusal under
+// the label of its group, and the two read as one message in group
+// order, or one by one as failures the core has a class for.
+describe('ataGroup — a combined write names the group each failure is on', () => {
+  beforeEach(resetHomeDevices)
+
+  it('throws the refusal of each wire under its label, in group order', async () => {
+    const zone = classicZoneWriting()
+    const building = homeBuildingWriting()
+    zone.updateGroupState.mockResolvedValue({
+      AttributeErrors: { SetTemperature: ['out of range'] },
+      Success: false,
+    })
+    vi.mocked(building.api.updateValues).mockRejectedValue(
+      createServerError(503),
+    )
+    const [outcome] = await Promise.allSettled([
+      combineAtaGroups([zone.facade, building.facade], {
+        labels: ['MELCloud Classic', 'MELCloud Home'],
+      }).updateGroupState({ SetTemperature: 22 }),
+    ])
+    // A write that resolved has no reason: the clauses below fail on it.
+    const { reason }: PromiseRejectedResult = cast(outcome)
+
+    expect(joinFailures(reason).message).toBe(
+      'Group update failed on groups: MELCloud Classic: SetTemperature: out of range; MELCloud Home: Status 503',
+    )
+    expect(
+      flattenFailures(reason).map((leaf) => isKnownFailure(leaf)),
+    ).toStrictEqual([true, true])
   })
 })
 
