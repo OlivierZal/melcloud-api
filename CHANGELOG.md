@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [66.0.0] - 2026-12-23
+
+### Fixed
+
+- **A group write on MELCloud Classic sends the setpoint you ask for again.** 65.0.0 brought the setpoint of a building, a floor or an area within the range its units share: 12 asked of units that cool left as 16. It leaves as asked, on the half degree, as it did up to 64.0.0, and the limits of each unit are left to MELCloud. A write to one air-to-air unit is still held within the range that unit advertises, and so is each unit of a MELCloud Home building, which is written unit by unit.
+
+### Removed
+
+- **BREAKING**: `getTemperatureRange` on a group, added in 65.0.0: on the facade of a MELCloud Classic building, floor or area, on the facade of a MELCloud Home building, on what `combineAtaGroups` returns, and so on the `AtaGroup` and `ClassicZoneFacade` types. A group holds units of several modes and models, and has no range of its own. The facade of an air-to-air unit keeps it, on both APIs.
+- **BREAKING**: the `null` that `getTemperatureRange` took for its mode on a unit, added with it. Leave the mode out to read the range of the mode the unit is in.
+
 ## [65.1.0] - 2026-12-23
 
 ### Added
@@ -1269,7 +1280,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v65.1.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v66.0.0...HEAD
+[66.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v65.1.0...v66.0.0
 [65.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v65.0.0...v65.1.0
 [65.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v64.0.0...v65.0.0
 [64.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...v64.0.0

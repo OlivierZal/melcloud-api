@@ -3,7 +3,6 @@ import { setImmediate } from 'node:timers/promises'
 import { cast } from '@olivierzal/api-core/testing'
 import { type Mock, describe, expect, it, vi } from 'vitest'
 
-import type { TemperatureRange } from '../../src/temperature-range.ts'
 import {
   ClassicFanSpeed,
   ClassicHorizontal,
@@ -37,16 +36,12 @@ const STILL_PENDING = 'still pending'
 
 const LABELS = ['MELCloud Classic', 'MELCloud Home']
 
-const HEATING_RANGE: TemperatureRange = { max: 31, min: 10 }
-const COOLING_RANGE: TemperatureRange = { max: 31, min: 16 }
-
-// A group whose read, member modes, range and write each test scripts:
-// the combination is judged by what it asks of its groups and what it
-// makes of their answers, whatever dialect would serve them.
+// A group whose read, member modes and write each test scripts: the
+// combination is judged by what it asks of its groups and what it makes
+// of their answers, whatever dialect would serve them.
 interface GroupDouble {
   readonly getGroup: Mock<AtaGroup['getGroup']>
   readonly getMemberOperationModes: Mock<AtaGroup['getMemberOperationModes']>
-  readonly getTemperatureRange: Mock<AtaGroup['getTemperatureRange']>
   readonly updateGroupState: Mock<AtaGroup['updateGroupState']>
 }
 
@@ -55,17 +50,8 @@ const groupDouble = (state: ClassicGroupState = HEATING): GroupDouble => ({
   getMemberOperationModes: vi
     .fn<AtaGroup['getMemberOperationModes']>()
     .mockReturnValue([]),
-  getTemperatureRange: vi
-    .fn<AtaGroup['getTemperatureRange']>()
-    .mockReturnValue(HEATING_RANGE),
   updateGroupState: vi.fn<AtaGroup['updateGroupState']>().mockResolvedValue(),
 })
-
-const rangedGroup = (range: TemperatureRange | null): GroupDouble => {
-  const group = groupDouble()
-  group.getTemperatureRange.mockReturnValue(range)
-  return group
-}
 
 describe(combineAtaGroups, () => {
   it('folds the fields the groups agree on to their value, a divergent one to null', async () => {
@@ -171,40 +157,6 @@ describe(combineAtaGroups, () => {
     expect(second.getMemberOperationModes).toHaveBeenCalledWith({
       poweredOnly: true,
     })
-  })
-
-  it('answers the range every group answers, the mode passed to every group', () => {
-    const first = rangedGroup({ ...COOLING_RANGE })
-    const second = rangedGroup({ ...COOLING_RANGE })
-
-    expect(
-      combineAtaGroups([first, second]).getTemperatureRange(
-        ClassicOperationMode.cool,
-      ),
-    ).toStrictEqual(COOLING_RANGE)
-    expect(first.getTemperatureRange).toHaveBeenCalledWith(
-      ClassicOperationMode.cool,
-    )
-    expect(second.getTemperatureRange).toHaveBeenCalledWith(
-      ClassicOperationMode.cool,
-    )
-  })
-
-  // One setpoint goes to every group: a range speaks for the house only
-  // if it is every group's, whichever end they differ on and whatever
-  // their order.
-  it.each([
-    { groups: [HEATING_RANGE, COOLING_RANGE], why: 'two lower ends' },
-    { groups: [COOLING_RANGE, { max: 30, min: 16 }], why: 'two upper ends' },
-    { groups: [HEATING_RANGE, null], why: 'a group that answers none' },
-    { groups: [null, HEATING_RANGE], why: 'a first group that answers none' },
-    { groups: [null, null], why: 'no group that answers one' },
-  ])('answers no range over $why', ({ groups }) => {
-    expect(
-      combineAtaGroups(
-        groups.map((range) => rangedGroup(range)),
-      ).getTemperatureRange(),
-    ).toBeNull()
   })
 
   it('sends the same delta to every group at once', async () => {
@@ -465,7 +417,7 @@ describe(combineAtaGroups, () => {
     ).resolves.toBeUndefined()
   })
 
-  it('answers the all-null state, no member mode, no range and a resolved write over no group', async () => {
+  it('answers the all-null state, no member mode and a resolved write over no group', async () => {
     const combined = combineAtaGroups([])
 
     await expect(combined.getGroup()).resolves.toStrictEqual(
@@ -481,7 +433,6 @@ describe(combineAtaGroups, () => {
     expect(
       combined.getMemberOperationModes({ poweredOnly: false }),
     ).toStrictEqual([])
-    expect(combined.getTemperatureRange()).toBeNull()
     await expect(combined.updateGroupState(DELTA)).resolves.toBeUndefined()
   })
 })

@@ -40,7 +40,6 @@ import { Temporal } from '../../src/temporal.ts'
 import {
   type ClassicEnergyDataAta,
   type ClassicEnergyDataAtw,
-  type ClassicGroupState,
   type ClassicListDeviceDataAta,
   type ClassicSetDeviceDataAtw,
   type ClassicSetDevicePostData,
@@ -466,14 +465,6 @@ describe('facade write methods refresh registry', () => {
   })
 })
 
-const sentGroupState = (api: ClassicAPIAdapter): ClassicGroupState =>
-  defined(vi.mocked(api.updateGroupState).mock.lastCall?.[0]).postData.State
-
-const ataSetpoints = (registry: ClassicRegistry): number[] =>
-  registry
-    .getDevicesByType(ClassicDeviceType.Ata)
-    .map(({ data: { SetTemperature: setpoint } }) => setpoint)
-
 describe('building facade group', () => {
   // Every zone kind reads its own units, and asks MELCloud nothing: its
   // group endpoint fails for some buildings whose units it lists well.
@@ -519,21 +510,25 @@ describe('building facade group', () => {
     const { api, facade, registry } = createBuildingFacade()
     await facade.updateGroupState({ Power: true, SetTemperature: 18.4 })
 
-    expect(sentGroupState(api)).toStrictEqual({
-      Power: true,
-      SetTemperature: 18.5,
-    })
-    expect(ataSetpoints(registry)).toStrictEqual([18.5])
+    expect(
+      defined(vi.mocked(api.updateGroupState).mock.lastCall?.[0]).postData
+        .State,
+    ).toStrictEqual({ Power: true, SetTemperature: 18.5 })
+    expect(
+      registry
+        .getDevicesByType(ClassicDeviceType.Ata)
+        .map(({ data: { SetTemperature: setpoint } }) => setpoint),
+    ).toStrictEqual([18.5])
   })
 
   it('leaves a group write that names no setpoint as it is', async () => {
     const { api, facade } = createBuildingFacade()
     await facade.updateGroupState({ Power: true, SetTemperature: null })
 
-    expect(sentGroupState(api)).toStrictEqual({
-      Power: true,
-      SetTemperature: null,
-    })
+    expect(
+      defined(vi.mocked(api.updateGroupState).mock.lastCall?.[0]).postData
+        .State,
+    ).toStrictEqual({ Power: true, SetTemperature: null })
   })
 
   it('propagates an updateGroupState transport failure untouched', async () => {
@@ -546,250 +541,6 @@ describe('building facade group', () => {
     await expect(facade.updateGroupState({ Power: true })).rejects.toThrow(
       'fail',
     )
-  })
-})
-
-// A building zone over air-to-air units of its own, each listed with
-// what a test gives it: the range a zone answers is a fold of what its
-// units advertise, and its write is held to it.
-const createZoneOf = (
-  units: readonly Partial<ClassicListDeviceDataAta>[],
-  others: readonly ReturnType<typeof classicAtwDevice>[] = [],
-): FacadeContext<ClassicBuildingFacade> => {
-  const registry = populatedClassicRegistry({
-    buildings: [classicBuildingData()],
-    devices: [
-      ...units.map((unit, index) =>
-        classicAtaDevice({
-          Device: classicAtaDeviceData(unit),
-          DeviceID: 2000 + index,
-        }),
-      ),
-      ...others,
-    ],
-  })
-  const api = createMockClassicApi({ registry })
-  return {
-    api,
-    facade: new ClassicBuildingFacade(
-      api,
-      defined(registry.buildings.getById(1)),
-    ),
-    registry,
-  }
-}
-
-const HEATING_UNIT: Partial<ClassicListDeviceDataAta> = {
-  OperationMode: ClassicOperationMode.heat,
-}
-const COOLING_UNIT: Partial<ClassicListDeviceDataAta> = {
-  OperationMode: ClassicOperationMode.cool,
-}
-const HEATING_RANGE = { max: 31, min: 10 }
-const COOLING_RANGE = { max: 31, min: 16 }
-
-// Pairs that are no interval. A zone folds what its units resolve, so
-// only a pair EVERY unit is listed with reaches the fold as one value:
-// beside a sound unit it merely differs, and reads as no shared range
-// whatever the pair is taken for.
-const COLLAPSED_UNIT: Partial<ClassicListDeviceDataAta> = {
-  ...HEATING_UNIT,
-  MaxTempHeat: 0,
-  MinTempHeat: 0,
-}
-const REVERSED_UNIT: Partial<ClassicListDeviceDataAta> = {
-  ...HEATING_UNIT,
-  MaxTempHeat: 10,
-  MinTempHeat: 31,
-}
-
-describe('zone setpoint range', () => {
-  it.each([
-    { create: createBuildingFacade, kind: 'building' },
-    { create: createFloorFacade, kind: 'floor' },
-    { create: createAreaFacade, kind: 'area' },
-  ])(
-    'reads the range of a $kind off its units, with no request',
-    ({ create }) => {
-      const { api, facade } = create()
-
-      expect(facade.getTemperatureRange()).toStrictEqual(HEATING_RANGE)
-      expect(calledMembers(api)).toStrictEqual([])
-    },
-  )
-
-  const namedModes: readonly {
-    readonly mode: Parameters<ClassicBuildingFacade['getTemperatureRange']>[0]
-    readonly spelling: string
-  }[] = [
-    { mode: ClassicOperationMode.cool, spelling: 'Classic-numbered' },
-    { mode: 'Cool', spelling: 'Home-named' },
-  ]
-
-  it.each(namedModes)(
-    'answers the range of a $spelling mode, whatever mode its units are in',
-    ({ mode }) => {
-      const { facade } = createZoneOf([HEATING_UNIT, COOLING_UNIT])
-
-      expect(facade.getTemperatureRange(mode)).toStrictEqual(COOLING_RANGE)
-    },
-  )
-
-  // The fold is on the ranges, never on the modes: units in three modes
-  // that advertise one interval share it.
-  it('answers the range units in different modes share', () => {
-    const { facade } = createZoneOf([
-      COOLING_UNIT,
-      { OperationMode: ClassicOperationMode.dry },
-      { OperationMode: ClassicOperationMode.auto },
-    ])
-
-    expect(facade.getTemperatureRange()).toStrictEqual(COOLING_RANGE)
-  })
-
-  // One setpoint goes to every unit of the zone: a range speaks for it
-  // only if it is every unit's.
-  const unsharedZones: readonly {
-    readonly units: readonly Partial<ClassicListDeviceDataAta>[]
-    readonly why: string
-  }[] = [
-    {
-      units: [HEATING_UNIT, COOLING_UNIT],
-      why: 'units in modes of different ranges',
-    },
-    {
-      units: [HEATING_UNIT, { ...HEATING_UNIT, MinTempHeat: 12 }],
-      why: 'units of different lower ends',
-    },
-    {
-      units: [HEATING_UNIT, { ...HEATING_UNIT, MaxTempHeat: 28 }],
-      why: 'units of different upper ends',
-    },
-    {
-      units: [COLLAPSED_UNIT, COLLAPSED_UNIT],
-      why: 'units all listed with bounds that leave no value between them',
-    },
-    {
-      units: [REVERSED_UNIT, REVERSED_UNIT],
-      why: 'units all listed with bounds the wrong way round',
-    },
-    {
-      // The deliberate type breach: an out-of-vocabulary mode is exactly
-      // what the compiled types refuse.
-      units: [HEATING_UNIT, cast({ OperationMode: 99 })],
-      why: 'a unit in a mode outside the vocabulary',
-    },
-    { units: [], why: 'no air-to-air unit' },
-  ]
-
-  it.each(unsharedZones)('answers no range over $why', ({ units }) => {
-    expect(createZoneOf(units).facade.getTemperatureRange()).toBeNull()
-  })
-
-  it('reads its air-to-air units alone', () => {
-    const others = [classicAtwDevice(), classicErvDevice()]
-
-    expect(
-      createZoneOf([HEATING_UNIT], others).facade.getTemperatureRange(),
-    ).toStrictEqual(HEATING_RANGE)
-    expect(createZoneOf([], others).facade.getTemperatureRange()).toBeNull()
-  })
-})
-
-// The group endpoint hands ONE setpoint to every unit of the zone, and a
-// unit keeps the one it held over a value outside its bounds: the write
-// is held to the range the units share, on the wire and in the models.
-describe('zone group write, held to the range its units share', () => {
-  const heldWrites: readonly {
-    readonly sent: ClassicGroupState
-    readonly state: ClassicGroupState
-    readonly units: readonly Partial<ClassicListDeviceDataAta>[]
-    readonly why: string
-  }[] = [
-    {
-      sent: { SetTemperature: 10 },
-      state: { SetTemperature: 5 },
-      units: [HEATING_UNIT, HEATING_UNIT],
-      why: 'under the range of the mode its units are in',
-    },
-    {
-      sent: { SetTemperature: 31 },
-      state: { SetTemperature: 40 },
-      units: [HEATING_UNIT, HEATING_UNIT],
-      why: 'over the range of the mode its units are in',
-    },
-    {
-      sent: { OperationMode: ClassicOperationMode.cool, SetTemperature: 16 },
-      state: { OperationMode: ClassicOperationMode.cool, SetTemperature: 12 },
-      units: [HEATING_UNIT, COOLING_UNIT],
-      why: 'under the range of the mode the state names',
-    },
-    {
-      // A `null` mode is the group's "leave as it is": it names none.
-      sent: { OperationMode: null, SetTemperature: 16 },
-      state: { OperationMode: null, SetTemperature: 12.2 },
-      units: [COOLING_UNIT, COOLING_UNIT],
-      why: 'beside a mode left as it is',
-    },
-  ]
-
-  it.each(heldWrites)(
-    'brings back a setpoint $why',
-    async ({ sent, state, units }) => {
-      const { api, facade, registry } = createZoneOf(units)
-      await facade.updateGroupState(state)
-
-      expect(sentGroupState(api)).toStrictEqual(sent)
-      expect(ataSetpoints(registry)).toStrictEqual(
-        units.map(() => sent.SetTemperature),
-      )
-    },
-  )
-
-  // No one value is every unit's nearest there. And a pair that is no
-  // interval must never reach the clamp: bounds the wrong way round,
-  // shared by every unit, would send the upper one whatever was asked.
-  // An end that is missing cannot get that far, the fold reading it as
-  // no range, the unit beside it sound or not.
-  const unheldZones: readonly {
-    readonly units: readonly Partial<ClassicListDeviceDataAta>[]
-    readonly why: string
-  }[] = [
-    { units: [HEATING_UNIT, COOLING_UNIT], why: 'units of different ranges' },
-    {
-      units: [REVERSED_UNIT, REVERSED_UNIT],
-      why: 'units all listed with bounds the wrong way round',
-    },
-    {
-      units: [HEATING_UNIT, cast({ ...HEATING_UNIT, MinTempHeat: undefined })],
-      why: 'a unit listed without a bound, beside one that resolves a range',
-    },
-  ]
-
-  it.each(unheldZones)(
-    'sends the setpoint as asked, on its half degree, over $why',
-    async ({ units }) => {
-      const { api, facade, registry } = createZoneOf(units)
-      await facade.updateGroupState({ SetTemperature: 5.4 })
-
-      expect(sentGroupState(api)).toStrictEqual({ SetTemperature: 5.5 })
-      expect(ataSetpoints(registry)).toStrictEqual([5.5, 5.5])
-    },
-  )
-
-  // The range holds the setpoint a write NAMES. A mode named alone
-  // moves no setpoint: each unit keeps the one it holds, in its own
-  // time, as MELCloud does for a mode changed on the unit.
-  it('holds nothing in a write that names a mode and no setpoint', async () => {
-    const { api, facade, registry } = createZoneOf([
-      { ...HEATING_UNIT, SetTemperature: 12 },
-    ])
-    await facade.updateGroupState({ OperationMode: ClassicOperationMode.cool })
-
-    expect(sentGroupState(api)).toStrictEqual({
-      OperationMode: ClassicOperationMode.cool,
-    })
-    expect(ataSetpoints(registry)).toStrictEqual([12])
   })
 })
 

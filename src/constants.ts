@@ -333,11 +333,9 @@ export type ClassicOperationModeZone =
 
 /**
  * ATA set-temperature limits in °C, as the units read so far advertise
- * them: every air-to-air unit read on 2026-12-23, on MELCloud Classic
- * and MELCloud Home, did. Each unit states its own bounds,
- * which a model may set elsewhere: read `getTemperatureRange` on a
- * device or a group facade first, and fall back on these where it
- * answers no range.
+ * them. Each unit states its own, which a model may set elsewhere: its
+ * facade answers them (`getTemperatureRange`) and holds what is
+ * written to that unit within them.
  * @category Constants
  */
 export const ClassicTemperature = {

@@ -1,8 +1,6 @@
 import type { HomeAPIAdapter } from '../api/index.ts'
 import type { ClassicOperationMode } from '../constants.ts'
 import type { HomeDevice } from '../entities/home-device.ts'
-import type { HomeOperationMode } from '../enum-mappings.ts'
-import type { TemperatureRange } from '../temperature-range.ts'
 import { tolerateNoChanges } from '../errors/index.ts'
 import {
   type AggregatedHolidayModeState,
@@ -23,7 +21,6 @@ import {
 } from '../types/index.ts'
 import { resolved } from '../utils.ts'
 import type { HomeDeviceAtaFacade } from './home-device-ata.ts'
-import { sharedRange } from './ata-setpoint.ts'
 import {
   aggregateClassicAtaGroupStates,
   homeGroupMemberModes,
@@ -58,9 +55,8 @@ type HomeAtaFacadeResolver = (
  * member states (fields where members diverge fold to `null`, the
  * mixed marker) and writes fan out to every member, or ride the batch
  * protection endpoints with the members' ids. The ATA group contract
- * (`getGroup`, `getMemberOperationModes`, `getTemperatureRange`,
- * `updateGroupState`) covers the ATA members only, like the official
- * app's group screen.
+ * (`getGroup`/`updateGroupState`) covers the ATA members only, like
+ * the official app's group screen.
  * @category Facades
  */
 export class HomeBuildingFacade {
@@ -227,27 +223,6 @@ export class HomeBuildingFacade {
         members.map(({ data }) =>
           toHomeProtectionState(data.overheatProtection),
         ),
-      ),
-    )
-  }
-
-  /**
-   * The setpoint range the ATA members share for an operation mode, off
-   * their synced `/context` capabilities: no request is sent. It is the
-   * read every group answers; a write to this building is held by each
-   * member within its OWN bounds, whatever this answers.
-   * @param mode - Operation mode to resolve, in either vocabulary; left
-   * out or `null`, each member is read in the mode it is in.
-   * @returns The interval every ATA member resolves, or `null` when
-   * they resolve different ones, when one resolves none, or when the
-   * building holds no ATA member.
-   */
-  public getTemperatureRange(
-    mode?: ClassicOperationMode | HomeOperationMode | null,
-  ): TemperatureRange | null {
-    return sharedRange(
-      this.#ataDevices.map((device) =>
-        this.#getFacade(device).getTemperatureRange(mode),
       ),
     )
   }

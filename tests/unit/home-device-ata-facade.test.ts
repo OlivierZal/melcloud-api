@@ -429,32 +429,19 @@ describe('home device ata facade', () => {
       })
     })
 
-    // A mode written beside the setpoint is the one it is held to; a
-    // `null` one names none, and the mode the unit is in holds it.
-    it.each([
-      {
-        label: 'the mode written beside it when changing both',
-        listed: 'Heat',
-        written: 'Cool',
-      },
-      {
-        label: 'the active mode when the mode written is null',
-        listed: 'Cool',
-        written: null,
-      },
-    ] as const)('should clamp to $label', async ({ listed, written }) => {
+    it('should use requested operation mode for clamping when changing both', async () => {
       const api = createMockHomeApi()
       const facade = new HomeDeviceAtaFacade(
         api,
         createModel(
-          { OperationMode: listed },
+          { OperationMode: 'Heat' },
           { maxTempCoolDry: 31, minTempCoolDry: 16 },
         ),
       )
-      await facade.updateValues({ operationMode: written, setTemperature: 10 })
+      await facade.updateValues({ operationMode: 'Cool', setTemperature: 10 })
 
       expect(api.updateValues).toHaveBeenCalledWith('device-1', {
-        operationMode: written,
+        operationMode: 'Cool',
         setTemperature: 16,
       })
     })

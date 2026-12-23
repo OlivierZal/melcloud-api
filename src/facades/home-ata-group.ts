@@ -1,4 +1,3 @@
-import type { TemperatureRange } from '../temperature-range.ts'
 import type {
   ClassicGroupState,
   ClassicListDeviceDataAta,
@@ -31,7 +30,6 @@ import {
   verticalToClassic,
 } from '../enum-mappings.ts'
 import { allEqual, isValue } from '../utils.ts'
-import { classicAtaRange } from './ata-setpoint.ts'
 
 /**
  * The facade slice the Classic group-state projection reads. Structural so
@@ -154,25 +152,6 @@ export const classicGroupMemberModes = (
     .filter((device) => isClassicDeviceOfType(device, ClassicDeviceType.Ata))
     .filter(({ data }) => !isPoweredOnly || data.Power)
     .map(({ data }) => data.OperationMode)
-
-/**
- * Resolves the setpoint range of each of a Classic zone's ATA members,
- * off the synced list data: for the mode given, or for the mode each
- * member is in.
- * @param devices - The zone's member devices (non-ATA members are
- * dropped — the group contract covers ATA members only).
- * @param mode - The operation mode to resolve, in either vocabulary;
- * each member's own when left out or `null`.
- * @returns One range per kept member, in member order; `null` where a
- * member advertises none for that mode.
- */
-export const classicGroupMemberRanges = (
-  devices: readonly ClassicDeviceAny[],
-  mode?: ClassicOperationMode | HomeOperationMode | null,
-): (TemperatureRange | null)[] =>
-  devices
-    .filter((device) => isClassicDeviceOfType(device, ClassicDeviceType.Ata))
-    .map(({ data }) => classicAtaRange(data, mode ?? data.OperationMode))
 
 /**
  * Projects Home ATA members onto the group vocabulary's member modes
