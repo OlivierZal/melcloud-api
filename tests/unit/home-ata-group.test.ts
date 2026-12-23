@@ -477,16 +477,26 @@ describe('home building ata facade', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('wraps a non-Error member rejection before rethrowing', async () => {
-    const api = createApi()
-    syncBuilding(api, [{ id: 'device-1' }])
-    vi.mocked(api.updateValues).mockRejectedValueOnce('raw refusal')
-    const facade = buildingOf(api)
+  // A rejection is a failure whatever it holds, nothing at all included.
+  it.each<[name: string, thrown: unknown, said: string]>([
+    ['a text', 'raw refusal', 'raw refusal'],
+    ['undefined', undefined, 'a thrown undefined'],
+    ['null', null, 'a thrown object'],
+  ])(
+    'rethrows a member rejection of %s as an error, under what it says, the value kept as cause',
+    async (_name, thrown, said) => {
+      const api = createApi()
+      syncBuilding(api, [{ id: 'device-1' }])
+      vi.mocked(api.updateValues).mockRejectedValueOnce(thrown)
+      const facade = buildingOf(api)
+      const write = facade.updateGroupState({ SetTemperature: 23 })
 
-    await expect(
-      facade.updateGroupState({ SetTemperature: 23 }),
-    ).rejects.toThrow('"raw refusal"')
-  })
+      await expect(write).rejects.toStrictEqual(
+        new Error(said, { cause: thrown }),
+      )
+      await expect(write).rejects.toHaveProperty('cause', thrown)
+    },
+  )
 
   it('bundles concurrent member failures into an AggregateError', async () => {
     const api = createApi()

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [65.1.0] - 2026-12-23
+
+### Added
+
+- **A combined write says which group it failed on.** `combineAtaGroups(groups, { labels })` and `combineSettingsTargets(targets, { labels })` take a name for each group or target, in the same order: the name of its account, say. A write that fails on one throws that failure under its name: an `Error` whose message opens on it (`MELCloud Classic: …`) and whose `cause` is the failure itself, with its class and its fields. A group that wrote to several units, a MELCloud Home building, has each of its failures named so. A list shorter than the groups or targets names the first ones, the others keep their failures as they are, and a host that gives none gets every failure unnamed, as before. A host no longer needs to wrap each group or target to name its failures.
+- `flattenFailures(error)`: the failures of a write to several units, one by one and in order. Such a write throws one failure as itself, or under the name given to its group or target, and several as one `AggregateError`, which can hold another: this gives each of them, to log with `logFailure`. An error that bundles no other is the one entry.
+- `joinFailures(error)`: a failed write as one `Error` whose message lists its failures, for where a message is all that can be shown. It opens on the message of the `AggregateError` that bundled them, gives each distinct reason once, and keeps that `AggregateError` as `cause`. What caused each failure is not in the message: `flattenFailures` gives them, to log with their causes. An error that bundles no other comes back as itself.
+- `CombinationOptions`, the type of `{ labels }`.
+
+### Changed
+
+- Where a write can take several requests (a combination, the group state or the power of a MELCloud Home building, MELCloud Home's holiday mode switched on), a rejection that is no `Error` is thrown as an `Error` that says what was thrown: the value for a text, a number, a boolean, a bigint or a symbol (`raw refusal`), and its type alone for anything else (`a thrown object`, `a thrown undefined`), which is never read for what it holds. The message was what JSON makes of the value (`"raw refusal"`), and a value JSON refuses, a bigint or an object that holds itself, threw a `TypeError` in place of every failure of the write. The value is kept as `cause`. Such a rejection comes from a host's own group or target, or from an `abortSignal` aborted with a text: every failure of MELCloud's is an `Error` already, and is unchanged.
+- `combineAtaGroups` and `combineSettingsTargets` take a second, optional argument, which `map` would fill with an index: `pairs.map(combineAtaGroups)` no longer compiles, though it runs as before, and is written `pairs.map((groups) => combineAtaGroups(groups))`. A direct call compiles unchanged.
+
 ## [65.0.0] - 2026-12-23
 
 ### Added
@@ -1255,7 +1269,8 @@ Note: `HomeDevice`'s constructor now takes the typed entry bag (`{ building, dev
 
 For releases up to and including `37.2.1`, see the [GitHub releases page](https://github.com/OlivierZal/melcloud-api/releases) — entries were not tracked in this file before.
 
-[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v65.0.0...HEAD
+[Unreleased]: https://github.com/OlivierZal/melcloud-api/compare/v65.1.0...HEAD
+[65.1.0]: https://github.com/OlivierZal/melcloud-api/compare/v65.0.0...v65.1.0
 [65.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v64.0.0...v65.0.0
 [64.0.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.3.0...v64.0.0
 [63.3.0]: https://github.com/OlivierZal/melcloud-api/compare/v63.2.0...v63.3.0

@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 
+import { cast } from '@olivierzal/api-core/testing'
 import { type Mock, describe, expect, it, vi } from 'vitest'
 
 import type { TemperatureRange } from '../../src/temperature-range.ts'
@@ -9,7 +10,7 @@ import {
   ClassicOperationMode,
   ClassicVertical,
 } from '../../src/constants.ts'
-import { NoChangesError } from '../../src/errors/index.ts'
+import { flattenFailures, NoChangesError } from '../../src/errors/index.ts'
 import {
   type AtaGroup,
   combineAtaGroups,
@@ -33,6 +34,8 @@ const HEATING: ClassicGroupState = {
 const DELTA: ClassicGroupState = { SetTemperature: 22 }
 
 const STILL_PENDING = 'still pending'
+
+const LABELS = ['MELCloud Classic', 'MELCloud Home']
 
 const HEATING_RANGE: TemperatureRange = { max: 31, min: 10 }
 const COOLING_RANGE: TemperatureRange = { max: 31, min: 16 }
@@ -87,6 +90,8 @@ describe(combineAtaGroups, () => {
     )
   })
 
+  // The labels are the writes': a read that fails comes back as it is,
+  // and so does what a read throws, below.
   it('answers the first failed read in group order as is, never a fold of the groups that answered', async () => {
     const classicFailure = err({ kind: 'network' })
     const homeFailure = err({ kind: 'unauthorized' })
@@ -96,11 +101,10 @@ describe(combineAtaGroups, () => {
     const failingHome = groupDouble()
     failingClassic.getGroup.mockReturnValue(classicGate.promise)
     failingHome.getGroup.mockResolvedValue(homeFailure)
-    const read = combineAtaGroups([
-      groupDouble(),
-      failingClassic,
-      failingHome,
-    ]).getGroup()
+    const read = combineAtaGroups(
+      [groupDouble(), failingClassic, failingHome],
+      { labels: LABELS },
+    ).getGroup()
     // Every pending microtask runs first: the later group's failure has
     // settled before the earlier group's.
     await setImmediate()
@@ -134,7 +138,9 @@ describe(combineAtaGroups, () => {
     const throwing = groupDouble()
     pending.getGroup.mockReturnValue(gate.promise)
     throwing.getGroup.mockRejectedValue(thrown)
-    const read = combineAtaGroups([pending, throwing]).getGroup()
+    const read = combineAtaGroups([pending, throwing], {
+      labels: LABELS,
+    }).getGroup()
 
     await expect(read).rejects.toBe(thrown)
 
@@ -263,6 +269,21 @@ describe(combineAtaGroups, () => {
     )
   })
 
+  // What a host that names nothing gets is what the group threw, its
+  // own bundle included: nothing reads it, nothing rebuilds it.
+  it("rethrows a group's own bundle as it is where nothing names it", async () => {
+    const bundle = new AggregateError(
+      [new Error('first unit refused'), new Error('second unit refused')],
+      'Group update failed on members',
+    )
+    const failing = groupDouble()
+    failing.updateGroupState.mockRejectedValue(bundle)
+
+    await expect(
+      combineAtaGroups([groupDouble(), failing]).updateGroupState(DELTA),
+    ).rejects.toBe(bundle)
+  })
+
   it("counts a group's NoChangesError as success, as one group counts its members'", async () => {
     const unchanged = groupDouble()
     const other = groupDouble()
@@ -272,6 +293,176 @@ describe(combineAtaGroups, () => {
       combineAtaGroups([unchanged, other]).updateGroupState({}),
     ).resolves.toBeUndefined()
     expect(other.updateGroupState).toHaveBeenCalledWith({})
+  })
+
+  // The failing group comes second: a label taken at the failure's place
+  // among the failures, not at its group's, would read the first.
+  it.each<[string, string[]]>([
+    ['a label for each group', LABELS],
+    ['more labels than groups', [...LABELS, 'a third account']],
+  ])(
+    'rethrows the one failure under the label of its group, given %s, the failure kept as cause',
+    async (_name, labels) => {
+      const failure = new Error('refused the write')
+      const failing = groupDouble()
+      failing.updateGroupState.mockRejectedValue(failure)
+
+      await expect(
+        combineAtaGroups([groupDouble(), failing], { labels }).updateGroupState(
+          DELTA,
+        ),
+      ).rejects.toStrictEqual(
+        new Error('MELCloud Home: refused the write', { cause: failure }),
+      )
+    },
+  )
+
+  it('names the failure of a group combined alone', async () => {
+    const failure = new Error('refused the write')
+    const failing = groupDouble()
+    failing.updateGroupState.mockRejectedValue(failure)
+
+    await expect(
+      combineAtaGroups([failing], {
+        labels: ['MELCloud Home'],
+      }).updateGroupState(DELTA),
+    ).rejects.toStrictEqual(
+      new Error('MELCloud Home: refused the write', { cause: failure }),
+    )
+  })
+
+  it('bundles several failures, each under the label of its group, in group order', async () => {
+    const classicFailure = new Error('refused the write')
+    const failingClassic = groupDouble()
+    const failingHome = groupDouble()
+    failingClassic.updateGroupState.mockRejectedValue(classicFailure)
+    failingHome.updateGroupState.mockRejectedValue('raw refusal')
+
+    await expect(
+      combineAtaGroups([failingClassic, failingHome], {
+        labels: LABELS,
+      }).updateGroupState(DELTA),
+    ).rejects.toStrictEqual(
+      new AggregateError(
+        [
+          new Error('MELCloud Classic: refused the write', {
+            cause: classicFailure,
+          }),
+          new Error('MELCloud Home: raw refusal', { cause: 'raw refusal' }),
+        ],
+        'Group update failed on groups',
+      ),
+    )
+  })
+
+  it('names each failure of a group that wrote to several units, that group keeping its own message', async () => {
+    const first = new Error('first unit refused')
+    const second = new Error('second unit refused')
+    const failing = groupDouble()
+    failing.updateGroupState.mockRejectedValue(
+      new AggregateError([first, second], 'Group update failed on members'),
+    )
+
+    await expect(
+      combineAtaGroups([groupDouble(), failing], {
+        labels: LABELS,
+      }).updateGroupState(DELTA),
+    ).rejects.toStrictEqual(
+      new AggregateError(
+        [
+          new Error('MELCloud Home: first unit refused', { cause: first }),
+          new Error('MELCloud Home: second unit refused', { cause: second }),
+        ],
+        'Group update failed on members',
+      ),
+    )
+  })
+
+  // The shape the names exist for: every account fails, one of them on
+  // several units. One entry for each group, the second a bundle of its
+  // own, and no cause on the bundle that holds them.
+  it('bundles one entry for each failed group, a group that wrote to several units as a bundle of its own', async () => {
+    const classicFailure = new Error('refused the write')
+    const first = new Error('first unit refused')
+    const second = new Error('second unit refused')
+    const failingClassic = groupDouble()
+    const failingHome = groupDouble()
+    failingClassic.updateGroupState.mockRejectedValue(classicFailure)
+    failingHome.updateGroupState.mockRejectedValue(
+      new AggregateError([first, second], 'Group update failed on members'),
+    )
+    const write = combineAtaGroups([failingClassic, failingHome], {
+      labels: LABELS,
+    }).updateGroupState(DELTA)
+
+    await expect(write).rejects.toStrictEqual(
+      new AggregateError(
+        [
+          new Error('MELCloud Classic: refused the write', {
+            cause: classicFailure,
+          }),
+          new AggregateError(
+            [
+              new Error('MELCloud Home: first unit refused', { cause: first }),
+              new Error('MELCloud Home: second unit refused', {
+                cause: second,
+              }),
+            ],
+            'Group update failed on members',
+          ),
+        ],
+        'Group update failed on groups',
+      ),
+    )
+    await expect(write).rejects.not.toHaveProperty('cause')
+  })
+
+  it('names the groups a shorter list reaches and keeps the failures of the others as they are', async () => {
+    const classicFailure = new Error('Classic refused the write')
+    const homeFailure = new Error('Home refused the write')
+    const failingClassic = groupDouble()
+    const failingHome = groupDouble()
+    failingClassic.updateGroupState.mockRejectedValue(classicFailure)
+    failingHome.updateGroupState.mockRejectedValue(homeFailure)
+    const [outcome] = await Promise.allSettled([
+      combineAtaGroups([failingClassic, failingHome], {
+        labels: ['MELCloud Classic'],
+      }).updateGroupState(DELTA),
+    ])
+    // A write that resolved has no reason: the clauses below fail on it.
+    const { reason }: PromiseRejectedResult = cast(outcome)
+    const [named, kept, ...others] = flattenFailures(reason)
+
+    expect(named).toStrictEqual(
+      new Error('MELCloud Classic: Classic refused the write', {
+        cause: classicFailure,
+      }),
+    )
+    expect(kept).toBe(homeFailure)
+    expect(others).toStrictEqual([])
+  })
+
+  it('keeps the failure of a group with no label at its place as it is', async () => {
+    const failure = new Error('refused the write')
+    const failing = groupDouble()
+    failing.updateGroupState.mockRejectedValue(failure)
+
+    await expect(
+      combineAtaGroups([groupDouble(), failing], {
+        labels: ['MELCloud Classic'],
+      }).updateGroupState(DELTA),
+    ).rejects.toBe(failure)
+  })
+
+  it("still counts a labelled group's NoChangesError as success", async () => {
+    const unchanged = groupDouble()
+    unchanged.updateGroupState.mockRejectedValue(new NoChangesError(1))
+
+    await expect(
+      combineAtaGroups([unchanged, groupDouble()], {
+        labels: LABELS,
+      }).updateGroupState({}),
+    ).resolves.toBeUndefined()
   })
 
   it('answers the all-null state, no member mode, no range and a resolved write over no group', async () => {

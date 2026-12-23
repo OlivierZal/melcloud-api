@@ -12,7 +12,7 @@ import {
 } from '../protection.ts'
 import { type Result, mapResult } from '../types/index.ts'
 import { settleReads } from './settle-reads.ts'
-import { settleWrites } from './settle-writes.ts'
+import { type CombinationOptions, settleWrites } from './settle-writes.ts'
 
 /**
  * The settings contract every target answers — every Classic facade,
@@ -58,18 +58,29 @@ export interface SettingsTarget {
  * field, a field the targets disagree on reading `null`, the mixed
  * marker, and a target never configured reading as off. A write sends
  * the same update to every target at once, and a failed target never
- * stops the others. The combination holds no client and makes no wire
- * call of its own.
+ * stops the others. With `labels`, a write that fails on a target
+ * throws that failure under the target's label (`MELCloud Classic: …`):
+ * a plain `Error` that keeps the failure as `cause`, each failure of a
+ * target that wrote to several units named so. {@link flattenFailures}
+ * gives the failures of a write one by one, {@link joinFailures} as one
+ * message. The combination holds no client and makes no wire call of
+ * its own.
  * @param targets - The targets to combine; their order is the order of
  * the failures.
+ * @param options - How the combination names the failures of its
+ * writes.
+ * @param options.labels - What each target is called, in the targets'
+ * order.
  * @returns The combined target. Its reads reject, at once and whatever
  * its place, with what a target's read throws where a failed read
- * answers a result. Its writes rethrow a single target failure as
- * itself and bundle several into one `AggregateError`, in target order.
+ * answers a result. Its writes throw the failure of one target, or
+ * bundle those of several into one `AggregateError`, in target order:
+ * each as it is, or under its target's label where there is one.
  * @category Facades
  */
 export const combineSettingsTargets = (
   targets: readonly SettingsTarget[],
+  { labels }: CombinationOptions = {},
 ): SettingsTarget => ({
   getFrostProtection: async () =>
     mapResult(
@@ -87,10 +98,12 @@ export const combineSettingsTargets = (
     settleWrites(
       targets.map(async (target) => target.updateFrostProtection(update)),
       'Frost protection update failed on targets',
+      labels,
     ),
   updateHolidayMode: async (update) =>
     settleWrites(
       targets.map(async (target) => target.updateHolidayMode(update)),
       'Holiday mode update failed on targets',
+      labels,
     ),
 })

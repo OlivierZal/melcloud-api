@@ -196,7 +196,7 @@ const heat = async (group: AtaGroup): Promise<void> => {
 }
 ```
 
-A read sends no request: it answers what the units held at the last sync, or after the last write. A `null` field means the units differ. On a write, a field that is left out or `null` stays as it is. A building facade also switches every unit it covers with `updatePower(true)`. `combineAtaGroups([a, b])` makes one group of several, for a house split between two accounts: it reads all of them or fails, and writes to every one of them, without rollback.
+A read sends no request: it answers what the units held at the last sync, or after the last write. A `null` field means the units differ. On a write, a field that is left out or `null` stays as it is. A building facade also switches every unit it covers with `updatePower(true)`. `combineAtaGroups([a, b])` makes one group of several, for a house split between two accounts: it reads all of them or fails, and writes to every one of them, without rollback. Give it a name for each group, in the same order (`{ labels: ['MELCloud Classic', 'MELCloud Home'] }`), and a write that fails says which group it failed on: see [Handle failures](#handle-failures).
 
 `group.getTemperatureRange(mode)` answers the setpoint range the units of a group share, for the mode you name or, with none (left out, or `null`), for the mode each unit is in. It is `null` when the units do not all resolve the same range (units in modes of different ranges, one that is off included, or units of different bounds), and when the group has no air-to-air unit. A combination answers a range only when every group it combines answers the same one. It sends no request either. A setpoint you write is held within a range before it is sent. A MELCloud Classic building, floor or area sends one setpoint to all its units: it holds it within the range they share, for the mode you write or, with none, for the mode each unit held at the last sync, or after the last write, and sends it as you gave it, on the half degree, when they share none. Ask for the range of the mode you are about to write to know what that write is held to. A MELCloud Home building writes each unit apart, and holds each within its own range. So read the group again after a write: it answers the setpoint that was sent, or `null` where the units were sent different ones.
 
@@ -247,7 +247,7 @@ const leaveForAWeek = async (target: SettingsTarget): Promise<void> => {
 
 `getFrostProtection()` and `getHolidayMode()` return a `Result` on both APIs, its `value` `null` when the setting was never configured. A Home building returns the values its units share, and `null` for a field they differ on. Frost protection bounds are clamped to 4 to 16 °C, with at least 2 °C between `min` and `max`. Holiday dates are wall-clock times in the `timezone` you gave `create()`, or in the host's time zone, and holiday mode reads `isEnabled: false` once its window has ended.
 
-Overheat protection (`getOverheatProtection()`, `updateOverheatProtection(update)`, 31 to 40 °C) exists on MELCloud Home only, for air-to-air units and the buildings that hold one. `combineSettingsTargets([a, b])` handles frost protection and holiday mode over several targets as one.
+Overheat protection (`getOverheatProtection()`, `updateOverheatProtection(update)`, 31 to 40 °C) exists on MELCloud Home only, for air-to-air units and the buildings that hold one. `combineSettingsTargets([a, b])` handles frost protection and holiday mode over several targets as one, and takes the same `labels`.
 
 ### Read charts, energy and the error log
 
@@ -311,7 +311,38 @@ A write throws one of the errors below, or the network failure itself. All but `
 | `EntityNotFoundError` | the unit has left the account (`facade.exists` checks without throwing) | `entityId`                                                                  |
 | `HttpError`           | MELCloud answers an error status                                        | `response.status` and `response.data`, credentials and personal data masked |
 
-`logFailure(logger, label, error)` logs any of them on one line: the label, then the error and its causes. It logs anything else with its stack. A write to several units at once (a Home building, a combined group or target) throws a single failure as itself and several as one `AggregateError`.
+`logFailure(logger, label, error)` logs any of them, or an `Error` that one of them caused, on one line: the label, then the error and its causes. It logs anything else with its stack.
+
+A write to several units at once (a Home building, a combined group or target) throws a single failure as itself, or under the name you gave its group or target with `labels`, and several as one `AggregateError`, which can hold another.
+
+```ts title="combined-failures"
+import {
+  type AtaGroup,
+  combineAtaGroups,
+  flattenFailures,
+  joinFailures,
+  logFailure,
+} from '@olivierzal/melcloud-api'
+
+const setTheHouse = async (
+  classic: AtaGroup,
+  home: AtaGroup,
+): Promise<void> => {
+  const house = combineAtaGroups([classic, home], {
+    labels: ['MELCloud Classic', 'MELCloud Home'],
+  })
+  try {
+    await house.updateGroupState({ SetTemperature: 21 })
+  } catch (error) {
+    for (const failure of flattenFailures(error)) {
+      logFailure(console, 'Write failed:', failure)
+    }
+    throw joinFailures(error)
+  }
+}
+```
+
+`flattenFailures(error)` gives the failures of such a write as a list, in order: an error that bundles no other is its one entry. `joinFailures(error)` gives one `Error` for where a message is all you can show: the message of the `AggregateError`, then each distinct reason once (`Group update failed on groups: MELCloud Classic: …; MELCloud Home: …`). An error that bundles no other comes back as itself. With `labels`, a combination throws each failure as an `Error` whose message opens on the name you gave its group or target, and whose `cause` is the failure itself: read the error class and its fields there. A list shorter than your groups or targets names the first ones, and the others keep their failures as they are.
 
 ### Retries, rate limits and timeouts
 

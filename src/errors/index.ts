@@ -1,4 +1,12 @@
 export { EntityNotFoundError } from './entity-not-found.ts'
+// This SDK's own, the core having no write to several units: what such
+// a write's failures say, one by one or as one message.
+export {
+  flattenFailures,
+  joinFailures,
+  labelFailure,
+  toError,
+} from './fan-out.ts'
 export { NoChangesError, tolerateNoChanges } from './no-changes.ts'
 export { assertUpdateAccepted, UpdateRejectedError } from './update-rejected.ts'
 // The core's error family is forwarded under unchanged names so
