@@ -226,16 +226,19 @@ export class HomeDeviceAtaFacade extends HomeBaseDeviceFacade<HomeAtaDeviceData>
   /**
    * Setpoint bounds enforced for an operation mode — the cross-dialect
    * read: a caller needs no knowledge of which API backs the device.
-   * @param mode - Operation mode to resolve; defaults to the active one.
+   * @param mode - Operation mode to resolve; left out or `null`, the
+   * active one.
    * @returns The interval, or `null` for a mode outside the known
-   * vocabulary (the setpoint then goes unclamped).
+   * vocabulary, or one the unit advertises no interval for (the
+   * setpoint then goes unclamped).
    */
   public getTemperatureRange(
-    mode: ClassicOperationMode | HomeOperationMode = this.operationMode,
+    mode?: ClassicOperationMode | HomeOperationMode | null,
   ): TemperatureRange | null {
+    const named = mode ?? this.operationMode
     return rangeForHomeMode(
       toBounds(this.capabilities),
-      typeof mode === 'number' ? operationModeFromClassic[mode] : mode,
+      typeof named === 'number' ? operationModeFromClassic[named] : named,
     )
   }
 
@@ -292,7 +295,7 @@ export class HomeDeviceAtaFacade extends HomeBaseDeviceFacade<HomeAtaDeviceData>
     return {
       setTemperature: toAtaSetpoint(
         value,
-        this.getTemperatureRange(operationMode ?? this.operationMode),
+        this.getTemperatureRange(operationMode),
       ),
     }
   }

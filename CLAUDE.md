@@ -1353,7 +1353,7 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   over a re-derivation from `hasHalfDegrees` whenever the wire states
   the step itself), and since 62.3.0 so does the Classic ATA facade,
   from the listing's `HasHalfDegreeIncrements` (one reader for both,
-  `ataTemperatureStep` in `temperature-range.ts`). What stays
+  `ataTemperatureStep` in `facades/ata-setpoint.ts`). What stays
   deliberately unexposed is Classic
   `CanSetTemperatureIncrementOverride`: a device PERMISSION, never a
   step declaration — reading it as a step would be wrong, and its
@@ -1378,7 +1378,7 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   and a half minutes on a unit holding `21`: what the wire answers is
   the last write until the unit reports a CHANGE, so a value that
   rounds to the setpoint already held stays on display as written.
-  `toAtaSetpoint` (`temperature-range.ts`) is the ONE writer's rule:
+  `toAtaSetpoint` (`facades/ata-setpoint.ts`) is the ONE writer's rule:
   nearest half degree, a tie going UP (`roundToStep`), then the bounds;
   on Home it moves the `x.25` tie half a degree up from where the unit
   alone put it, by decision (one rule for both dialects).
@@ -1405,8 +1405,9 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   nothing validates a unit's listed payload). NOT measured either: the
   ATW zone setpoints, which keep their clamp alone, and the Classic
   GROUP endpoint, whose state is put on the half degree all the same
-  (`toWireGroupState`, no bounds: a zone holds units of several ranges)
-  so that the two halves of a combined house are sent one value; the
+  (`toWireGroupState`; no bounds until 65.0.0, held since to the range
+  the units share, the next bullet) so that the two halves of a
+  combined house are sent one value where they share a range; the
   zone facade's decorators read the state the write is GIVEN, which is
   why `updateGroupState` normalises and hands over to a private
   `#writeGroupState`.
@@ -1433,8 +1434,112 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   `undefined` key, so moved as written it would send the MINIMUM for a
   present-`undefined` key.
   Pinned on both dialects by `tests/contracts/ata-setpoint-clamp.test.ts`
-  (the grid, the unclamped case, the three no-change refusals, the
-  flags) and, for the group write, by `classic-facades.test.ts`.
+  (the grid, the unclamped case, bounds that are no interval, the three
+  no-change refusals, the flags) and, for the group write, by
+  `classic-facades.test.ts`.
+- A group answers the setpoint range its units SHARE, and a Classic
+  zone holds its write to it (65.0.0). `getTemperatureRange(mode?)` is
+  on every `AtaGroup` since then: the Classic zone facades, the Home
+  building facade and `combineAtaGroups`, beside the two device facades
+  that had it. It answers a range only where EVERY air-to-air unit
+  resolves the same one, for the mode named or, with none named, for
+  the mode each unit is in. A mode left out names none, and so does
+  `null`, on a unit as on a group: it is what a group state reads where
+  its units differ, handed over as it is. Otherwise it answers `null`:
+  units that differ, one that resolves none, no air-to-air unit, and in
+  a combination groups that do not all answer the same range. That is
+  the mixed marker of the group state, through the same fold
+  (`sharedRange` over `allEqual`, in `facades/ata-setpoint.ts`), and it
+  has one meaning: the SDK cannot speak for every unit.
+  Why a zone needed it. The group endpoint hands ONE setpoint to every
+  unit, and until 65.0.0 it went out on the half degree with no bounds.
+  A unit does not hold a value outside its bounds, and the owner's
+  field experience (2026-12-23) is that MELCloud then shows the value
+  sent for a few minutes before it goes back to the PREVIOUS setpoint,
+  not to the bound: the request is lost, where a device write brings it
+  to the nearest bound. Two hosts had each written the missing rule
+  themselves (com.melcloud's group widget, the MELCloud connector for
+  Claude), both from `ClassicTemperature`, a constant, where every unit
+  advertises its own bounds: in the Classic listing (`MinTempHeat`,
+  `MinTempCoolDry`, `MinTempAutomatic` and their `MaxTemp` twins) and
+  in Home's `/context` (`capabilities`). The owner's word the same day:
+  what the listings say of a unit is meant to be more reliable than a
+  constant. Read on 2026-12-23 on real accounts of both APIs,
+  read-only: every air-to-air unit read advertises 16 to 31 in auto,
+  cool and dry, 10 to 31 in heat, and half degrees. The constants hold
+  on those units, and `ClassicTemperature` is documented as what it is:
+  a host's fallback where a facade answers no range.
+  THE FOLD IS UNANIMITY, and the other one was weighed. The
+  intersection (the highest lower end, the lowest upper end) would hold
+  a mixed zone too, and would move a unit that complies: 12 asked of a
+  unit that heats beside one that cools would reach both as 16.
+  Where the listing is current, unanimity leaves no unit worse off
+  than 64.0.0 did: where the units differ the setpoint goes out as
+  asked, on its half degree, as before (the first limit below is the
+  exception). Its price: a zone of mixed modes or mixed hardware is not
+  held with no mode named. A state that names its mode is resolved for
+  that mode on every unit, which units of one hardware then share. The
+  fold was chosen in the change itself, on a design reading that
+  weighed both (2026-12-23); the owner may turn it, in `sharedRange`
+  alone.
+  What the range is to a WRITE is each target's own rule. A Classic
+  zone holds its write: `updateGroupState` resolves the range for the
+  mode the state names (a `null` mode names none), then
+  `toWireGroupState(state, range)` rounds and holds, ahead of the
+  private `#writeGroupState` whose decorators read the state they are
+  GIVEN. It is still one POST, the models taking what was sent. A Home
+  building writes each unit apart, and each unit holds its own bounds
+  whatever the building answers: the range is a read there. A
+  combination leaves each group to its rule, so the two halves of a
+  house are sent two values where their ranges differ
+  (`tests/contracts/ata-group.test.ts`: 5 asked, 10 on the Classic half
+  that heats, 16 on the Home half that cools). What was sent may
+  therefore differ from what was asked, and `updateGroupState` answers
+  nothing: a host that shows a value after a group write reads the
+  group, which costs no request.
+  Three limits. With no mode named, the range is as old as the last
+  sync, or the last write through this client: a unit whose mode was
+  changed elsewhere since is held to the range of the mode the registry
+  still holds. A write that names a mode and no setpoint holds nothing:
+  each unit keeps its setpoint, which the new mode's bounds may exclude,
+  and what the unit then does is NOT measured. And a unit that is off or
+  silent counts like the others, as it does in the group state.
+  `rangeForHomeMode` is TOTAL since the same release, over the mode
+  and over the ends of a pair. A pair is a range when both ends are
+  finite and the lower one is under the upper one, and reads `null`
+  otherwise. Nothing validates what a Classic unit is listed with
+  (`Device` is a loose object), so the `number` of the type was a
+  promise the wire never made. In a unit write, a clamp to a missing
+  end answers `NaN`, `null` once in JSON. A zone write never gets that
+  far over a missing end, the fold reading it as no range: what the
+  reader spares a zone is an end that is there and coerces to no
+  number, alike on every unit (a string that is no numeral: `NaN`
+  again, `null` on the wire, the group's "leave as it is", and `NaN` in
+  the models), and ends the wrong way round on every unit (the upper
+  one sent whatever was asked). An end that coerces to a number (`'31'`,
+  `true`) was clamped to what it coerces to in a unit write until then,
+  and holds nothing since. No listing was seen without its bounds. The reader is total so that the first one changes
+  the hold and nothing else. A mode is a STRING among the table's OWN
+  keys (`typeof`, then `Object.hasOwn`): it is a wire value nothing
+  validates. A plain read of the table answers for every name an object
+  inherits, `constructor` as readily as `Heat`: it answered `undefined`
+  until then, on which a write threw, and a first draft of the release
+  threw on the read itself (a review reproduced it). And a read takes
+  the key a value coerces to: `['Heat']` read the heating pair, an
+  object no key can be read off threw, and since this release a zone
+  write that names no mode reads each unit's listed `OperationMode`
+  there (a second review reproduced both). That a pair is THERE stays
+  the type's: the SDK builds the three itself, on both dialects.
+  NOT measured: what a unit does with a group setpoint outside its
+  bounds (the revert above is the owner's field experience; no write
+  was made for this change), and bounds other than 16, 10 and 31 on any
+  unit.
+  A host that BUILDS an `AtaGroup` itself has one member more to
+  forward, which is what made the release a major: com.melcloud's
+  wrapper in `app.mts`, the connector's in `targets.ts`. A caller of
+  the facades has nothing to change to compile. The published types are
+  held to the contract by `tests/types/facade-surface.ts`: the tests
+  build the Classic classes, never the interfaces a host holds.
 - `resumeSession()` judges by the SIGN-IN ROUND-TRIP, never by the
   session — because two different failures both leave a live session
   standing, and only the round-trip separates them. An ACCEPTED
@@ -2015,7 +2120,8 @@ that re-derives it, never by hand.
   subpath does NOT widen the API: the barrel already exports those
   symbols, so it only restores reach where the barrel cannot load. The
   criterion is the EMITTED closure, not the absence of edges —
-  `/temperature-range` reaches `utils` yet bundles to 2 052 B because
+  `/temperature-range` reached `utils` until 60.0.0 (through
+  `enum-mappings`, for `rangeForClassicMode`) and bundled to 2 052 B:
   esbuild shakes out what no export touches. What forecloses a subpath
   is reaching the HTTP stack, never importing a sibling. Directory
   barrels (`errors/`, `types/`, `http/`…) are exempt by verdict, not by

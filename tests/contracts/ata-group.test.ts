@@ -5,9 +5,12 @@ import type { ClassicAPIAdapter } from '../../src/api/classic-types.ts'
 import type { HomeAPIAdapter } from '../../src/api/home-types.ts'
 import type { ClassicRegistry } from '../../src/entities/index.ts'
 import type { HomeBuildingFacade } from '../../src/facades/home-building.ts'
+import type { TemperatureRange } from '../../src/temperature-range.ts'
 import type {
   ClassicGroupState,
+  ClassicListDeviceDataAta,
   ClassicSetDevicePostData,
+  HomeAtaDeviceCapabilities,
   HomeAtaValues,
 } from '../../src/types/index.ts'
 import {
@@ -28,7 +31,10 @@ import {
   operationModeToClassic,
   verticalFromClassic,
 } from '../../src/enum-mappings.ts'
-import { combineAtaGroups } from '../../src/facades/ata-group-union.ts'
+import {
+  type AtaGroup,
+  combineAtaGroups,
+} from '../../src/facades/ata-group-union.ts'
 import { ClassicBuildingFacade } from '../../src/facades/classic-building.ts'
 import { ClassicDeviceAtaFacade } from '../../src/facades/classic-device-ata.ts'
 import { HomeDeviceAtaFacade } from '../../src/facades/home-device-ata.ts'
@@ -372,20 +378,16 @@ describeAtaGroupWriteContract('Home ATA device', async (state) => {
 })
 
 // A Home building of one ATA member, over its own api double.
-const homeBuildingWriting = (): {
-  readonly api: HomeAPIAdapter
-  readonly facade: HomeBuildingFacade
-} => {
+const homeBuildingWriting = (
+  snapshot: GroupSnapshot = defined(READ_CASES[0]).snapshot,
+): { readonly api: HomeAPIAdapter; readonly facade: HomeBuildingFacade } => {
   const api = createMockHomeApi({ registry: new HomeRegistry() })
   return {
     api,
     facade: homeBuildingOf(
       [
         typedHomeDeviceData(
-          {
-            id: 'group-write-member',
-            settings: toHomeSettings(defined(READ_CASES[0]).snapshot),
-          },
+          { id: 'group-write-member', settings: toHomeSettings(snapshot) },
           { building: homeBuildingRef() },
         ),
       ],
@@ -670,42 +672,58 @@ const memberZone = (member: GroupMember): ClassicBuildingFacade => {
   )
 }
 
-describeMemberModesContract('Classic zone', (member, isPoweredOnly) =>
-  memberZone(member).getMemberOperationModes({ poweredOnly: isPoweredOnly }),
-)
-
-describeMemberModesContract('Classic ATA device', (member, isPoweredOnly) => {
+// The one member as a Classic ATA device, a group of one.
+const memberClassicDevice = (member: GroupMember): ClassicDeviceAtaFacade => {
   const registry = classicSnapshotRegistry(memberSnapshot(member))
-  const facade = new ClassicDeviceAtaFacade(
+  return new ClassicDeviceAtaFacade(
     createMockClassicApi({ registry }),
     defined(registry.devices.getById(1000)),
   )
-  return facade.getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
+}
 
-describeMemberModesContract('Home ATA device', (member, isPoweredOnly) => {
-  const facade = new HomeDeviceAtaFacade(
+// The one member as a Home ATA device, a group of one.
+const memberHomeDevice = (member: GroupMember): HomeDeviceAtaFacade =>
+  new HomeDeviceAtaFacade(
     createMockHomeApi(),
     homeDevice({
-      id: 'contract-member-modes',
+      id: 'contract-member',
       settings: toHomeSettings(memberSnapshot(member)),
     }),
   )
-  return facade.getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
 
-describeMemberModesContract('Home building', (member, isPoweredOnly) => {
-  const facade = homeBuildingOf([
+// A Home building over the one member.
+const memberBuilding = (member: GroupMember): HomeBuildingFacade =>
+  homeBuildingOf([
     typedHomeDeviceData(
       {
-        id: 'member-modes-member',
+        id: 'contract-building-member',
         settings: toHomeSettings(memberSnapshot(member)),
       },
       { building: homeBuildingRef() },
     ),
   ])
-  return facade.getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
+
+describeMemberModesContract('Classic zone', (member, isPoweredOnly) =>
+  memberZone(member).getMemberOperationModes({ poweredOnly: isPoweredOnly }),
+)
+
+describeMemberModesContract('Classic ATA device', (member, isPoweredOnly) =>
+  memberClassicDevice(member).getMemberOperationModes({
+    poweredOnly: isPoweredOnly,
+  }),
+)
+
+describeMemberModesContract('Home ATA device', (member, isPoweredOnly) =>
+  memberHomeDevice(member).getMemberOperationModes({
+    poweredOnly: isPoweredOnly,
+  }),
+)
+
+describeMemberModesContract('Home building', (member, isPoweredOnly) =>
+  memberBuilding(member).getMemberOperationModes({
+    poweredOnly: isPoweredOnly,
+  }),
+)
 
 describeMemberModesContract('combined groups', (member, isPoweredOnly) =>
   combineAtaGroups([memberZone(member)]).getMemberOperationModes({
@@ -713,25 +731,8 @@ describeMemberModesContract('combined groups', (member, isPoweredOnly) =>
   }),
 )
 
-// The multi-member implementations share two more clauses a group of
-// one cannot host: member order is preserved, and non-ATA members never
-// contribute a mode.
-const describeMultiMemberModesContract = (
-  name: string,
-  read: (isPoweredOnly: boolean) => readonly ClassicOperationMode[],
-): void => {
-  describe(`ataGroup memberModes — ${name} (multi-member)`, () => {
-    it('projects every ATA member in member order, ATW members never', () => {
-      expect(read(false)).toStrictEqual([
-        ClassicOperationMode.heat,
-        ClassicOperationMode.cool,
-      ])
-      expect(read(true)).toStrictEqual([ClassicOperationMode.heat])
-    })
-  })
-}
-
-describeMultiMemberModesContract('Classic zone', (isPoweredOnly) => {
+// A Classic zone of a heating unit, a stopped cooling one and an ATW unit.
+const mixedClassicZone = (): ClassicBuildingFacade => {
   const registry = populatedClassicRegistry({
     buildings: [classicBuildingData()],
     devices: [
@@ -745,14 +746,14 @@ describeMultiMemberModesContract('Classic zone', (isPoweredOnly) => {
       classicAtwDevice(),
     ],
   })
-  const facade = new ClassicBuildingFacade(
+  return new ClassicBuildingFacade(
     createMockClassicApi({ registry }),
     defined(registry.buildings.getById(1)),
   )
-  return facade.getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
+}
 
-describeMultiMemberModesContract('Home building', (isPoweredOnly) => {
+// A Home building of the same three members.
+const mixedHomeBuilding = (): HomeBuildingFacade => {
   const heating = memberSnapshot({
     isOn: true,
     mode: ClassicOperationMode.heat,
@@ -761,7 +762,7 @@ describeMultiMemberModesContract('Home building', (isPoweredOnly) => {
     isOn: false,
     mode: ClassicOperationMode.cool,
   })
-  const facade = homeBuildingOf([
+  return homeBuildingOf([
     typedHomeDeviceData(
       { id: 'multi-modes-1', settings: toHomeSettings(heating) },
       { building: homeBuildingRef() },
@@ -775,13 +776,12 @@ describeMultiMemberModesContract('Home building', (isPoweredOnly) => {
       { building: homeBuildingRef() },
     ),
   ])
-  return facade.getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
+}
 
 // The combination's members are its groups' members, group after group:
 // a heating Classic member, then a stopped cooling Home member, each
 // group also holding an ATW unit, which contributes no mode.
-describeMultiMemberModesContract('combined groups', (isPoweredOnly) => {
+const mixedCombinedGroups = (): AtaGroup => {
   const registry = populatedClassicRegistry({
     buildings: [classicBuildingData()],
     devices: [
@@ -813,8 +813,36 @@ describeMultiMemberModesContract('combined groups', (isPoweredOnly) => {
         { building: homeBuildingRef() },
       ),
     ]),
-  ]).getMemberOperationModes({ poweredOnly: isPoweredOnly })
-})
+  ])
+}
+
+const MIXED_GROUPS: readonly {
+  readonly name: string
+  readonly build: () => AtaGroup
+}[] = [
+  { build: mixedClassicZone, name: 'Classic zone' },
+  { build: mixedHomeBuilding, name: 'Home building' },
+  { build: mixedCombinedGroups, name: 'combined groups' },
+]
+
+// The multi-member implementations share two more clauses a group of
+// one cannot host: member order is preserved, and non-ATA members never
+// contribute a mode.
+describe.each(MIXED_GROUPS)(
+  'ataGroup memberModes — $name (multi-member)',
+  ({ build }) => {
+    it('projects every ATA member in member order, ATW members never', () => {
+      const group = build()
+
+      expect(
+        group.getMemberOperationModes({ poweredOnly: false }),
+      ).toStrictEqual([ClassicOperationMode.heat, ClassicOperationMode.cool])
+      expect(
+        group.getMemberOperationModes({ poweredOnly: true }),
+      ).toStrictEqual([ClassicOperationMode.heat])
+    })
+  },
+)
 
 // A member mode outside the known vocabulary is where the dialects
 // genuinely diverge, each answer quarantined here: the Home bijection
@@ -882,5 +910,256 @@ describe('ataGroup memberModes — out-of-vocabulary member modes', () => {
     expect(
       facade.getMemberOperationModes({ poweredOnly: false }),
     ).toStrictEqual([99])
+  })
+})
+
+// The range read of the same contract: every implementation answering
+// getGroup answers the setpoint range its air-to-air units share for an
+// operation mode, named in either vocabulary or, with none named, the
+// one each unit is in. One setpoint goes to a whole group, so a range
+// speaks for it only where it is every unit's: `null` otherwise, the
+// mixed marker of the group state. The fixtures advertise the same
+// bounds on both dialects (cool/dry 16–31, heat 10–31).
+const HEAT_RANGE: TemperatureRange = { max: 31, min: 10 }
+const COOL_RANGE: TemperatureRange = { max: 31, min: 16 }
+
+type RangeMode = Parameters<AtaGroup['getTemperatureRange']>[0]
+
+const RANGE_CASES: readonly {
+  readonly asked: RangeMode
+  readonly label: string
+  readonly memberMode: ClassicOperationMode
+  readonly range: TemperatureRange
+}[] = [
+  {
+    asked: undefined,
+    label: 'the mode a heating unit is in',
+    memberMode: ClassicOperationMode.heat,
+    range: HEAT_RANGE,
+  },
+  {
+    asked: undefined,
+    label: 'the mode a cooling unit is in',
+    memberMode: ClassicOperationMode.cool,
+    range: COOL_RANGE,
+  },
+  {
+    asked: ClassicOperationMode.cool,
+    label: 'a Classic-numbered mode named over a heating unit',
+    memberMode: ClassicOperationMode.heat,
+    range: COOL_RANGE,
+  },
+  {
+    asked: 'Heat',
+    label: 'a Home-named mode named over a cooling unit',
+    memberMode: ClassicOperationMode.cool,
+    range: HEAT_RANGE,
+  },
+  {
+    // What a group state reads where its units differ: it names none.
+    asked: null,
+    label: 'the mode a cooling unit is in, asked with a null mode',
+    memberMode: ClassicOperationMode.cool,
+    range: COOL_RANGE,
+  },
+]
+
+/**
+ * Runs the range contract against one implementation hosting a single
+ * member (the shape every leg, group-of-one included, can host).
+ * @param name - Implementation label used in the test titles.
+ * @param read - Encodes the member into that dialect and reads the
+ * range through the real facade.
+ */
+const describeRangeContract = (
+  name: string,
+  read: (member: GroupMember, mode: RangeMode) => TemperatureRange | null,
+): void => {
+  describe(`ataGroup range — ${name}`, () => {
+    beforeEach(resetHomeDevices)
+
+    it.each(RANGE_CASES)(
+      'answers the range of $label',
+      ({ asked, memberMode, range }) => {
+        expect(read({ isOn: true, mode: memberMode }, asked)).toStrictEqual(
+          range,
+        )
+      },
+    )
+  })
+}
+
+describeRangeContract('Classic zone', (member, mode) =>
+  memberZone(member).getTemperatureRange(mode),
+)
+
+describeRangeContract('Classic ATA device', (member, mode) =>
+  memberClassicDevice(member).getTemperatureRange(mode),
+)
+
+describeRangeContract('Home ATA device', (member, mode) =>
+  memberHomeDevice(member).getTemperatureRange(mode),
+)
+
+describeRangeContract('Home building', (member, mode) =>
+  memberBuilding(member).getTemperatureRange(mode),
+)
+
+describeRangeContract('combined groups', (member, mode) =>
+  combineAtaGroups([
+    memberZone(member),
+    memberBuilding(member),
+  ]).getTemperatureRange(mode),
+)
+
+// Each mode reads its OWN pair. The shared fixtures advertise one
+// ceiling for every mode and one floor for two of the three pairs, so a
+// pair read off another mode's fields would answer the same there. The
+// unit below advertises three pairs no two ends of which are alike, in
+// each dialect's own field names.
+const DISTINCT_CLASSIC_BOUNDS: Partial<ClassicListDeviceDataAta> = {
+  MaxTempAutomatic: 30,
+  MaxTempCoolDry: 29,
+  MaxTempHeat: 28,
+  MinTempAutomatic: 17,
+  MinTempCoolDry: 18,
+  MinTempHeat: 11,
+}
+const DISTINCT_HOME_BOUNDS: Partial<HomeAtaDeviceCapabilities> = {
+  maxTempAutomatic: 30,
+  maxTempCoolDry: 29,
+  maxTempHeat: 28,
+  minTempAutomatic: 17,
+  minTempCoolDry: 18,
+  minTempHeat: 11,
+}
+const AUTOMATIC_PAIR: TemperatureRange = { max: 30, min: 17 }
+const COOL_DRY_PAIR: TemperatureRange = { max: 29, min: 18 }
+const HEAT_FAN_PAIR: TemperatureRange = { max: 28, min: 11 }
+
+const distinctClassicRegistry = (): ClassicRegistry =>
+  populatedClassicRegistry({
+    buildings: [classicBuildingData()],
+    devices: [
+      classicAtaDevice({
+        Device: classicAtaDeviceData(DISTINCT_CLASSIC_BOUNDS),
+      }),
+    ],
+  })
+
+const distinctZone = (): ClassicBuildingFacade => {
+  const registry = distinctClassicRegistry()
+  return new ClassicBuildingFacade(
+    createMockClassicApi({ registry }),
+    defined(registry.buildings.getById(1)),
+  )
+}
+
+const distinctClassicDevice = (): ClassicDeviceAtaFacade => {
+  const registry = distinctClassicRegistry()
+  return new ClassicDeviceAtaFacade(
+    createMockClassicApi({ registry }),
+    defined(registry.devices.getById(1000)),
+  )
+}
+
+const distinctHomeDevice = (): HomeDeviceAtaFacade =>
+  new HomeDeviceAtaFacade(
+    createMockHomeApi(),
+    homeDevice({ capabilities: DISTINCT_HOME_BOUNDS, id: 'contract-distinct' }),
+  )
+
+const distinctBuilding = (): HomeBuildingFacade =>
+  homeBuildingOf([
+    typedHomeDeviceData(
+      { capabilities: DISTINCT_HOME_BOUNDS, id: 'contract-distinct-member' },
+      { building: homeBuildingRef() },
+    ),
+  ])
+
+const distinctCombination = (): AtaGroup =>
+  combineAtaGroups([distinctZone(), distinctBuilding()])
+
+const DISTINCT_LEGS: readonly {
+  readonly name: string
+  readonly build: () => Pick<AtaGroup, 'getTemperatureRange'>
+}[] = [
+  { build: distinctZone, name: 'Classic zone' },
+  { build: distinctClassicDevice, name: 'Classic ATA device' },
+  { build: distinctHomeDevice, name: 'Home ATA device' },
+  { build: distinctBuilding, name: 'Home building' },
+  { build: distinctCombination, name: 'combined groups' },
+]
+
+const DISTINCT_CASES: readonly {
+  readonly mode: ClassicOperationMode
+  readonly name: string
+  readonly range: TemperatureRange
+}[] = [
+  { mode: ClassicOperationMode.auto, name: 'auto', range: AUTOMATIC_PAIR },
+  { mode: ClassicOperationMode.cool, name: 'cool', range: COOL_DRY_PAIR },
+  { mode: ClassicOperationMode.dry, name: 'dry', range: COOL_DRY_PAIR },
+  { mode: ClassicOperationMode.heat, name: 'heat', range: HEAT_FAN_PAIR },
+  { mode: ClassicOperationMode.fan, name: 'fan', range: HEAT_FAN_PAIR },
+]
+
+describe.each(DISTINCT_LEGS)(
+  'ataGroup range — $name, each mode its own pair',
+  ({ build }) => {
+    beforeEach(resetHomeDevices)
+
+    it.each(DISTINCT_CASES)(
+      'reads both ends of $name off their own fields',
+      ({ mode, range }) => {
+        expect(build().getTemperatureRange(mode)).toStrictEqual(range)
+      },
+    )
+  },
+)
+
+// What a group of one cannot host: units that resolve different ranges.
+// Each of the three groups holds a heating unit and a cooling one, and
+// an ATW unit that has no say.
+describe('ataGroup range — units in modes of different ranges', () => {
+  beforeEach(resetHomeDevices)
+
+  it.each(MIXED_GROUPS)(
+    '$name answers no range until a mode they share one for is named',
+    ({ build }) => {
+      const group = build()
+
+      expect(group.getTemperatureRange()).toBeNull()
+      expect(
+        group.getTemperatureRange(ClassicOperationMode.cool),
+      ).toStrictEqual(COOL_RANGE)
+    },
+  )
+})
+
+// What the range is to a WRITE is each target's own rule. A Classic
+// zone is sent ONE setpoint, held to the range its units share (sent as
+// asked where they share none). A Home building writes each unit
+// apart, held within that unit's own bounds whatever the building
+// answers. A combination leaves each group to its rule: the house
+// below shares no range, its Classic half heating and its Home half
+// cooling, and each half still holds the setpoint its own way.
+describe('ataGroup range — a combined write is held group by group', () => {
+  beforeEach(resetHomeDevices)
+
+  it("holds the setpoint in each group by that group's own rule", async () => {
+    const zone = classicZoneWriting()
+    const building = homeBuildingWriting(defined(READ_CASES[1]).snapshot)
+    const house = combineAtaGroups([zone.facade, building.facade])
+
+    expect(house.getTemperatureRange()).toBeNull()
+
+    await house.updateGroupState({ SetTemperature: 5 })
+
+    expect(
+      defined(zone.updateGroupState.mock.lastCall?.[0]).postData.State,
+    ).toStrictEqual({ SetTemperature: HEAT_RANGE.min })
+    expect(
+      vi.mocked(building.api.updateValues).mock.lastCall?.[1],
+    ).toStrictEqual({ setTemperature: COOL_RANGE.min })
   })
 })

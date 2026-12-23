@@ -1,6 +1,7 @@
 import { tolerateNoChanges } from '../errors/index.ts'
 import { mapResult } from '../types/index.ts'
 import type { ClassicZoneFacade } from './classic-types.ts'
+import { sharedRange } from './ata-setpoint.ts'
 import { aggregateClassicAtaGroupStates } from './home-ata-group.ts'
 import { settleReads } from './settle-reads.ts'
 import { settleWrites } from './settle-writes.ts'
@@ -15,7 +16,10 @@ import { settleWrites } from './settle-writes.ts'
  */
 export type AtaGroup = Pick<
   ClassicZoneFacade,
-  'getGroup' | 'getMemberOperationModes' | 'updateGroupState'
+  | 'getGroup'
+  | 'getMemberOperationModes'
+  | 'getTemperatureRange'
+  | 'updateGroupState'
 >
 
 /**
@@ -25,7 +29,9 @@ export type AtaGroup = Pick<
  * fails closed — the first failed result, in group order, comes back
  * unchanged, never a fold of the groups that did answer; otherwise the
  * states fold field by field, a field the groups disagree on reading
- * `null`, the mixed marker. Member modes concatenate in group order. A
+ * `null`, the mixed marker. Member modes concatenate in group order. The
+ * setpoint range is the one every group answers, `null` as soon as two
+ * differ or one answers none. A
  * write sends the same delta to every group at once: a group's
  * `NoChangesError` counts as success, as on the members of one group,
  * and a failed group never stops the others. The combination holds no
@@ -46,6 +52,8 @@ export const combineAtaGroups = (groups: readonly AtaGroup[]): AtaGroup => ({
     ),
   getMemberOperationModes: (options) =>
     groups.flatMap((group) => group.getMemberOperationModes(options)),
+  getTemperatureRange: (mode) =>
+    sharedRange(groups.map((group) => group.getTemperatureRange(mode))),
   updateGroupState: async (state) =>
     settleWrites(
       groups.map(async (group) =>

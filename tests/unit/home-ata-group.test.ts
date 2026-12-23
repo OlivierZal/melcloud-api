@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { HomeAPIAdapter } from '../../src/api/home-types.ts'
 import type { HomeDevice } from '../../src/entities/home-device.ts'
 import type { HomeBuildingFacade } from '../../src/facades/home-building.ts'
-import type { HomeAtaDeviceData } from '../../src/types/index.ts'
+import type {
+  HomeAtaDeviceCapabilities,
+  HomeAtaDeviceData,
+} from '../../src/types/index.ts'
 import {
   ClassicFanSpeed,
   ClassicHorizontal,
@@ -49,15 +52,22 @@ const syncBuilding = (
   entries: {
     id: string
     building?: { id: string; name: string }
+    capabilities?: Partial<HomeAtaDeviceCapabilities>
     settings?: Record<string, string>
   }[],
 ): void => {
   api.registry.syncDevices(
-    entries.map(({ building = homeBuildingRef(), id, settings = {} }) =>
-      typedHomeDeviceData(
-        { id, settings: { ...heatState, ...settings } },
-        { building },
-      ),
+    entries.map(
+      ({
+        building = homeBuildingRef(),
+        capabilities = {},
+        id,
+        settings = {},
+      }) =>
+        typedHomeDeviceData(
+          { capabilities, id, settings: { ...heatState, ...settings } },
+          { building },
+        ),
     ),
   )
 }
@@ -366,6 +376,76 @@ describe('home building ata facade', () => {
     expect(state.OperationMode).toBeNull()
     expect(state.SetTemperature).toBeNull()
     expect(state.Power).toBe(true)
+  })
+
+  it('answers the setpoint range its members share, in the mode they are in or the one named', () => {
+    const api = createApi()
+    syncBuilding(api, [{ id: 'device-1' }, { id: 'device-2' }])
+    const facade = buildingOf(api)
+
+    expect(facade.getTemperatureRange()).toStrictEqual({ max: 31, min: 10 })
+    expect(facade.getTemperatureRange('Cool')).toStrictEqual({
+      max: 31,
+      min: 16,
+    })
+    expect(facade.getTemperatureRange(ClassicOperationMode.cool)).toStrictEqual(
+      { max: 31, min: 16 },
+    )
+  })
+
+  // One setpoint is asked of the whole building: a range speaks for it
+  // only if it is every member's.
+  it.each([
+    {
+      second: { settings: { OperationMode: 'Cool' } },
+      why: 'members in modes of different ranges',
+    },
+    {
+      second: { capabilities: { minTempHeat: 12 } },
+      why: 'members of different lower ends',
+    },
+    {
+      second: { capabilities: { maxTempHeat: 28 } },
+      why: 'members of different upper ends',
+    },
+    {
+      second: { settings: { OperationMode: 'Mystery' } },
+      why: 'a member in a mode outside the vocabulary',
+    },
+  ])('answers no range over $why', ({ second }) => {
+    const api = createApi()
+    syncBuilding(api, [{ id: 'device-1' }, { id: 'device-2', ...second }])
+
+    expect(buildingOf(api).getTemperatureRange()).toBeNull()
+  })
+
+  it('answers no range over a building with no air-to-air member', () => {
+    const api = createApi()
+    api.registry.syncDevices([
+      typedHomeAtwDeviceData({ id: 'atw-1' }, { building: homeBuildingRef() }),
+    ])
+
+    expect(buildingOf(api).getTemperatureRange()).toBeNull()
+  })
+
+  // The range is a read. A write still reaches each member apart, held
+  // within that member's OWN bounds, whatever the building answers.
+  it("holds a group delta within each member's own bounds, whatever range they share", async () => {
+    const api = createApi()
+    syncBuilding(api, [
+      { id: 'device-1' },
+      { id: 'device-2', settings: { OperationMode: 'Cool' } },
+    ])
+    const facade = buildingOf(api)
+
+    await facade.updateGroupState({ SetTemperature: 12 })
+
+    expect(api.updateValues).toHaveBeenCalledWith('device-1', {
+      setTemperature: 12,
+    })
+    expect(api.updateValues).toHaveBeenCalledWith('device-2', {
+      setTemperature: 16,
+    })
   })
 
   it('fans a group delta out to every member', async () => {
