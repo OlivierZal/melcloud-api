@@ -11,7 +11,7 @@ import type {
 } from '../../src/facades/classic-types.ts'
 import type { ClassicSetDeviceData } from '../../src/types/index.ts'
 import { ClassicAPI } from '../../src/api/classic.ts'
-import { ClassicDeviceType } from '../../src/constants.ts'
+import { ClassicDeviceType, ClassicOperationMode } from '../../src/constants.ts'
 import { readAnsweredSilence } from '../../src/entities/index.ts'
 import { NoChangesError } from '../../src/errors/index.ts'
 import { ClassicFacadeManager } from '../../src/facades/classic-manager.ts'
@@ -61,8 +61,7 @@ const SYNCED_FAN_SPEED = 3
 const SYNCED_SETPOINT = 21
 const ANSWERED_FAN_SPEED = 5
 const ANSWERED_SETPOINT = 23.5
-const LISTED_MAXIMUM = 31
-const OVER_EVERY_RANGE = 40
+const UNDER_THE_COOLING_FLOOR = 12
 
 // Built afresh for each answer: the registry keeps what a listing
 // hands it, and a write then updates it in place.
@@ -228,19 +227,21 @@ describe('a MELCloud Classic write on the wire', () => {
     expect(unit.data.SetTemperature).toBe(SYNCED_SETPOINT + 1)
   })
 
-  // The range that holds a group write is read off the synced units:
-  // held, the write is still one request, and what the members take is
-  // what the POST carried.
-  it("sends a group write held to its units' range as one POST, its members taking what was sent", async () => {
-    const { building, unit } = await facades()
+  // One state for units of several modes and models, each of them
+  // MELCloud's to hold: the bounds a unit advertises guard its own
+  // write alone, never the group's.
+  it('sends the setpoint of a group write as asked, outside the bounds its units advertise', async () => {
+    const { building } = await facades()
 
-    await building.updateGroupState({ SetTemperature: OVER_EVERY_RANGE })
+    await building.updateGroupState({
+      OperationMode: ClassicOperationMode.cool,
+      SetTemperature: UNDER_THE_COOLING_FLOOR,
+    })
 
     expect(sentRequests()).toStrictEqual([`post ${GROUP_WRITE_PATH}`])
     expect(requestSpy.mock.lastCall?.[0].data).toMatchObject({
-      State: { SetTemperature: LISTED_MAXIMUM },
+      State: { SetTemperature: UNDER_THE_COOLING_FLOOR },
     })
-    expect(unit.data.SetTemperature).toBe(LISTED_MAXIMUM)
   })
 
   it('sends a power write as one POST, its members taking what was sent', async () => {

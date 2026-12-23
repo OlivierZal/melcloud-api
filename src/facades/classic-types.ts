@@ -91,14 +91,13 @@ export interface ClassicDeviceAtaFacade extends ClassicDeviceFacade<
   /**
    * Setpoint bounds enforced for an operation mode — the cross-dialect
    * read: a caller needs no knowledge of which API backs the device.
-   * @param mode - Operation mode to resolve; left out or `null`, the
-   * active one.
+   * @param mode - Operation mode to resolve; defaults to the active one.
    * @returns The interval, or `null` for a mode outside the known
    * vocabulary, or one the unit advertises no interval for (the
    * setpoint then goes unclamped).
    */
   readonly getTemperatureRange: (
-    mode?: ClassicOperationMode | HomeOperationMode | null,
+    mode?: ClassicOperationMode | HomeOperationMode,
   ) => TemperatureRange | null
   /**
    * Apply a group state to this device.
@@ -333,23 +332,7 @@ export interface ClassicZoneFacade extends ClassicFacade {
     poweredOnly: boolean
   }) => ClassicOperationMode[]
   /**
-   * The setpoint range the ATA units share for an operation mode, off
-   * what they held at the last sync, or after the last write: no
-   * request is sent. A group is sent one setpoint, so it answers a
-   * range only where it is every unit's.
-   * @param mode - Operation mode to resolve; left out or `null` (what a
-   * group state reads where its units differ), each unit is read in the
-   * mode it is in.
-   * @returns The interval every ATA unit resolves, or `null` when they
-   * resolve different ones, when one resolves none, or when there is no
-   * ATA unit.
-   */
-  readonly getTemperatureRange: (
-    mode?: ClassicOperationMode | HomeOperationMode | null,
-  ) => TemperatureRange | null
-  /**
-   * Update the group state for all ATA devices. On a zone, a setpoint
-   * goes out within the range the units share, where they share one.
+   * Update the group state for all ATA devices.
    */
   readonly updateGroupState: (state: ClassicGroupState) => Promise<void>
 }

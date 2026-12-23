@@ -18,12 +18,7 @@
  * So is the group contract: `combineAtaGroups` takes the zone facades,
  * both dialects' ATA device facades and the Home building facade, and
  * the tests build the Classic CLASSES, never the interfaces a host
- * holds. `getTemperatureRange` took `null` on six declarations in
- * 65.0.0; the published ATA device interface, left without it, stopped
- * being a group and nothing else failed. The zone and the building
- * follow from the contract being picked off the zone facade: they are
- * listed so that the table is the whole list, whatever the contract is
- * cut from later.
+ * holds.
  *
  * And so are the names a host gives a combination: an account's names
  * kept as a readonly tuple, and a list that may be absent, which the

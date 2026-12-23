@@ -1,14 +1,5 @@
-import type { ClassicOperationMode } from '../constants.ts'
-import type { ClassicListDeviceDataAta } from '../types/index.ts'
-import {
-  type HomeOperationMode,
-  operationModeFromClassic,
-} from '../enum-mappings.ts'
-import {
-  type TemperatureRange,
-  rangeForHomeMode,
-} from '../temperature-range.ts'
-import { allEqual, clampToRange, roundToStep } from '../utils.ts'
+import type { TemperatureRange } from '../temperature-range.ts'
+import { clampToRange, roundToStep } from '../utils.ts'
 
 // What an air-to-air setpoint becomes on its way to the unit, for both
 // APIs. SDK-internal: the facades read it, no entry point publishes
@@ -41,7 +32,7 @@ export const ataTemperatureStep = (hasHalfDegreeIncrements: boolean): number =>
  * @param value - The setpoint asked, in °C.
  * @param range - The bounds to hold it within, or `null` for none (a
  * mode outside the known vocabulary, a pair that is no interval, a
- * group whose units share no range).
+ * group of several units).
  * @returns The setpoint to send.
  */
 export const toAtaSetpoint = (
@@ -50,44 +41,4 @@ export const toAtaSetpoint = (
 ): number => {
   const rounded = roundToStep(value, HALF_DEGREE_STEP)
   return range === null ? rounded : clampToRange(rounded, range)
-}
-
-/**
- * The bounds a Classic ATA unit advertises for an operation mode, read
- * off its listed payload: the one reading the unit facade and a zone
- * share.
- * @param data - The unit's listed payload.
- * @param mode - The operation mode to resolve, in either vocabulary.
- * @returns The interval, or `null` where the unit advertises none for
- * that mode.
- */
-export const classicAtaRange = (
-  data: ClassicListDeviceDataAta,
-  mode: ClassicOperationMode | HomeOperationMode,
-): TemperatureRange | null =>
-  rangeForHomeMode(
-    {
-      automatic: { max: data.MaxTempAutomatic, min: data.MinTempAutomatic },
-      coolDry: { max: data.MaxTempCoolDry, min: data.MinTempCoolDry },
-      heatFan: { max: data.MaxTempHeat, min: data.MinTempHeat },
-    },
-    typeof mode === 'number' ? operationModeFromClassic[mode] : mode,
-  )
-
-/**
- * The range a group answers for its units: theirs where every one of
- * them resolves the same interval, `null` otherwise, the mixed marker
- * of the group state. A group is sent ONE setpoint, so a range speaks
- * for it only if it is every unit's: units that disagree, one that
- * resolves none, or no unit at all, and the group answers none.
- * @param ranges - One resolved range per unit, or per group of a
- * combination; `null` where it resolved none.
- * @returns The shared interval, or `null`.
- */
-export const sharedRange = (
-  ranges: readonly (TemperatureRange | null)[],
-): TemperatureRange | null => {
-  const max = allEqual(ranges.map((range) => range?.max ?? null))
-  const min = allEqual(ranges.map((range) => range?.min ?? null))
-  return max === null || min === null ? null : { max, min }
 }

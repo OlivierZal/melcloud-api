@@ -3,8 +3,6 @@ import type {
   ClassicBuilding,
   ClassicFloor,
 } from '../entities/index.ts'
-import type { HomeOperationMode } from '../enum-mappings.ts'
-import type { TemperatureRange } from '../temperature-range.ts'
 import { type ClassicOperationMode, ClassicDeviceType } from '../constants.ts'
 import { classicUpdateDevices, syncDevices } from '../decorators/index.ts'
 import { assertUpdateAccepted } from '../errors/index.ts'
@@ -16,28 +14,22 @@ import {
 } from '../types/index.ts'
 import { resolved } from '../utils.ts'
 import type { ClassicZoneFacade } from './classic-types.ts'
-import { sharedRange, toAtaSetpoint } from './ata-setpoint.ts'
+import { toAtaSetpoint } from './ata-setpoint.ts'
 import { ClassicBaseFacade } from './classic-base.ts'
 import {
   aggregateClassicAtaGroupStates,
   classicGroupMemberModes,
-  classicGroupMemberRanges,
   classicGroupMemberStates,
 } from './home-ata-group.ts'
 
 // The group endpoint hands ONE state to every unit of the zone, and a
-// unit keeps the setpoint it held over one off the half degree or
-// outside its bounds: the state goes out on the grid a device write
-// uses, then within the range the units share. Where they share none
-// (`null`) it goes out as asked, on its grid: no one value is every
-// unit's nearest. A `null` setpoint is the group's "leave as it is"
-// and stays one.
-const toWireGroupState = (
-  state: ClassicGroupState,
-  range: TemperatureRange | null,
-): ClassicGroupState =>
+// unit drops a setpoint off the half degree: the state goes out on the
+// grid a device write uses. No bounds are applied: units of several
+// ranges and modes are MELCloud's to hold, each to its own. A `null`
+// setpoint is the group's "leave as it is" and stays one.
+const toWireGroupState = (state: ClassicGroupState): ClassicGroupState =>
   typeof state.SetTemperature === 'number'
-    ? { ...state, SetTemperature: toAtaSetpoint(state.SetTemperature, range) }
+    ? { ...state, SetTemperature: toAtaSetpoint(state.SetTemperature, null) }
     : state
 
 /**
@@ -88,33 +80,11 @@ export abstract class BaseZoneFacade<
   }
 
   /**
-   * The setpoint range the zone's ATA units share for an operation
-   * mode, off their synced list data: no request is sent. The zone is
-   * sent ONE setpoint, so it answers a range only where it is every
-   * unit's.
-   * @param mode - Operation mode to resolve, in either vocabulary; left
-   * out or `null`, each unit is read in the mode it holds (the last
-   * sync, or the last write).
-   * @returns The interval every ATA unit of the zone resolves, or `null`
-   * when they resolve different ones, when one resolves none, or when
-   * the zone holds no ATA unit.
-   */
-  public getTemperatureRange(
-    mode?: ClassicOperationMode | HomeOperationMode | null,
-  ): TemperatureRange | null {
-    return sharedRange(classicGroupMemberRanges(this.devices, mode))
-  }
-
-  /**
    * Applies a state to the zone's ATA devices in one group write; a
-   * `null` or absent field leaves that setting as it is. A setpoint
-   * goes out on the half degree, then within the range the units share
-   * ({@link getTemperatureRange}, for the mode the state names, or with
-   * none named for the mode each unit holds, by the last sync or the
-   * last write); where they share none it goes out as asked, on its
-   * half degree. Once MELCloud has accepted the write, the zone's ATA
-   * models take the fields that carry a value, as they were sent, and
-   * the sync notification fires for the ATA type.
+   * `null` or absent field leaves that setting as it is. Once MELCloud
+   * has accepted the write, the zone's ATA models take the fields
+   * that carry a value, and the sync notification fires for the ATA
+   * type.
    * @param state - Group state to apply.
    * @throws A {@link NoChangesError} when `state` is an empty object:
    * nothing is sent.
@@ -122,15 +92,12 @@ export abstract class BaseZoneFacade<
    * state.
    */
   public async updateGroupState(state: ClassicGroupState): Promise<void> {
-    await this.#writeGroupState(
-      toWireGroupState(state, this.getTemperatureRange(state.OperationMode)),
-    )
+    await this.#writeGroupState(toWireGroupState(state))
   }
 
   // The write itself. The decorators read the state it is GIVEN (the
   // models take the fields that carry a value), which is why the
-  // setpoint is put on its grid and within its range by the caller
-  // above, not in here.
+  // setpoint is put on its grid by the caller above, not in here.
   @syncDevices({ type: ClassicDeviceType.Ata })
   @classicUpdateDevices({ type: ClassicDeviceType.Ata })
   async #writeGroupState(state: ClassicGroupState): Promise<void> {

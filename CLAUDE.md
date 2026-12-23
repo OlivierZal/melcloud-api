@@ -364,11 +364,12 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   group, for two reasons. A wrapper forwards every member of the
   contract by hand (a facade's methods live on its prototype, a spread
   copies none), so a member added to `AtaGroup` breaks each host's
-  wrapper: `getTemperatureRange` did, which is what made 65.0.0 a major
-  for them. And the label is put on in `settleWrites`, where the place
-  of a write among the others is still known, and AFTER
-  `tolerateNoChanges`: a group's `NoChangesError` never meets a label,
-  so the tolerance needs no special case, where both wrappers had one.
+  wrapper: `getTemperatureRange` did for the one day it was there
+  (65.0.0, taken back by 66.0.0). And the label is put on in
+  `settleWrites`, where the place of a write among the others is still
+  known, and AFTER `tolerateNoChanges`: a group's `NoChangesError` never
+  meets a label, so the tolerance needs no special case, where both
+  wrappers had one.
   What it costs is that the names are positional: a host that lists them
   in another order than its groups names the wrong account, and nothing
   here checks it, one test of the host's own does. A list shorter than
@@ -1502,11 +1503,10 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   nothing validates a unit's listed payload). NOT measured either: the
   ATW zone setpoints, which keep their clamp alone, and the Classic
   GROUP endpoint, whose state is put on the half degree all the same
-  (`toWireGroupState`; no bounds until 65.0.0, held since to the range
-  the units share, the next bullet) so that the two halves of a
-  combined house are sent one value where they share a range; the
-  zone facade's decorators read the state the write is GIVEN, which is
-  why `updateGroupState` normalises and hands over to a private
+  (`toWireGroupState`, and no bounds: the next bullet) so that the two
+  halves of a combined house are sent one value; the zone facade's
+  decorators read the state the write is GIVEN, which is why
+  `updateGroupState` normalises and hands over to a private
   `#writeGroupState`.
   On Classic the rule is the device facade's `normalizeUpdateData`,
   applied to what the caller ASKED, before the no-change filter: what
@@ -1534,113 +1534,38 @@ reasons are this file's, the workflow is CONTRIBUTING.md's.
   (the grid, the unclamped case, bounds that are no interval, the three
   no-change refusals, the flags) and, for the group write, by
   `classic-facades.test.ts`.
-- A group answers the setpoint range its units SHARE, and a Classic
-  zone holds its write to it (65.0.0). `getTemperatureRange(mode?)` is
-  on every `AtaGroup` since then: the Classic zone facades, the Home
-  building facade and `combineAtaGroups`, beside the two device facades
-  that had it. It answers a range only where EVERY air-to-air unit
-  resolves the same one, for the mode named or, with none named, for
-  the mode each unit is in. A mode left out names none, and so does
-  `null`, on a unit as on a group: it is what a group state reads where
-  its units differ, handed over as it is. Otherwise it answers `null`:
-  units that differ, one that resolves none, no air-to-air unit, and in
-  a combination groups that do not all answer the same range. That is
-  the mixed marker of the group state, through the same fold
-  (`sharedRange` over `allEqual`, in `facades/ata-setpoint.ts`), and it
-  has one meaning: the SDK cannot speak for every unit.
-  Why a zone needed it. The group endpoint hands ONE setpoint to every
-  unit, and until 65.0.0 it went out on the half degree with no bounds.
-  A unit does not hold a value outside its bounds, and the owner's
-  field experience (2026-12-23) is that MELCloud then shows the value
-  sent for a few minutes before it goes back to the PREVIOUS setpoint,
-  not to the bound: the request is lost, where a device write brings it
-  to the nearest bound. Two hosts had each written the missing rule
-  themselves (com.melcloud's group widget, the MELCloud connector for
-  Claude), both from `ClassicTemperature`, a constant, where every unit
-  advertises its own bounds: in the Classic listing (`MinTempHeat`,
-  `MinTempCoolDry`, `MinTempAutomatic` and their `MaxTemp` twins) and
-  in Home's `/context` (`capabilities`). The owner's word the same day:
-  what the listings say of a unit is meant to be more reliable than a
-  constant. Read on 2026-12-23 on real accounts of both APIs,
-  read-only: every air-to-air unit read advertises 16 to 31 in auto,
-  cool and dry, 10 to 31 in heat, and half degrees. The constants hold
-  on those units, and `ClassicTemperature` is documented as what it is:
-  a host's fallback where a facade answers no range.
-  THE FOLD IS UNANIMITY, and the other one was weighed. The
-  intersection (the highest lower end, the lowest upper end) would hold
-  a mixed zone too, and would move a unit that complies: 12 asked of a
-  unit that heats beside one that cools would reach both as 16.
-  Where the listing is current, unanimity leaves no unit worse off
-  than 64.0.0 did: where the units differ the setpoint goes out as
-  asked, on its half degree, as before (the first limit below is the
-  exception). Its price: a zone of mixed modes or mixed hardware is not
-  held with no mode named. A state that names its mode is resolved for
-  that mode on every unit, which units of one hardware then share. The
-  fold was chosen in the change itself, on a design reading that
-  weighed both (2026-12-23); the owner may turn it, in `sharedRange`
-  alone.
-  What the range is to a WRITE is each target's own rule. A Classic
-  zone holds its write: `updateGroupState` resolves the range for the
-  mode the state names (a `null` mode names none), then
-  `toWireGroupState(state, range)` rounds and holds, ahead of the
-  private `#writeGroupState` whose decorators read the state they are
-  GIVEN. It is still one POST, the models taking what was sent. A Home
-  building writes each unit apart, and each unit holds its own bounds
-  whatever the building answers: the range is a read there. A
-  combination leaves each group to its rule, so the two halves of a
-  house are sent two values where their ranges differ
-  (`tests/contracts/ata-group.test.ts`: 5 asked, 10 on the Classic half
-  that heats, 16 on the Home half that cools). What was sent may
-  therefore differ from what was asked, and `updateGroupState` answers
-  nothing: a host that shows a value after a group write reads the
-  group, which costs no request.
-  Three limits. With no mode named, the range is as old as the last
-  sync, or the last write through this client: a unit whose mode was
-  changed elsewhere since is held to the range of the mode the registry
-  still holds. A write that names a mode and no setpoint holds nothing:
-  each unit keeps its setpoint, which the new mode's bounds may exclude,
-  and what the unit then does is NOT measured. And a unit that is off or
-  silent counts like the others, as it does in the group state.
-  `rangeForHomeMode` is TOTAL since the same release, over the mode
-  and over the ends of a pair. A pair is a range when both ends are
-  finite and the lower one is under the upper one, and reads `null`
-  otherwise. Nothing validates what a Classic unit is listed with
-  (`Device` is a loose object), so the `number` of the type was a
-  promise the wire never made. In a unit write, a clamp to a missing
-  end answers `NaN`, `null` once in JSON. A zone write never gets that
-  far over a missing end, the fold reading it as no range: what the
-  reader spares a zone is an end that is there and coerces to no
-  number, alike on every unit (a string that is no numeral: `NaN`
-  again, `null` on the wire, the group's "leave as it is", and `NaN` in
-  the models), and ends the wrong way round on every unit (the upper
-  one sent whatever was asked). An end that coerces to a number (`'31'`,
-  `true`) was clamped to what it coerces to in a unit write until then,
-  and holds nothing since. No listing was seen without its bounds. The reader is total so that the first one changes
-  the hold and nothing else. A mode is a STRING among the table's OWN
-  keys (`typeof`, then `Object.hasOwn`): it is a wire value nothing
-  validates. A plain read of the table answers for every name an object
-  inherits, `constructor` as readily as `Heat`: it answered `undefined`
-  until then, on which a write threw, and a first draft of the release
-  threw on the read itself (a review reproduced it). And a read takes
-  the key a value coerces to: `['Heat']` read the heating pair, an
-  object no key can be read off threw, and since this release a zone
-  write that names no mode reads each unit's listed `OperationMode`
-  there (a second review reproduced both). That a pair is THERE stays
-  the type's: the SDK builds the three itself, on both dialects.
-  NOT measured: what a unit does with a group setpoint outside its
-  bounds (the revert above is the owner's field experience; no write
-  was made for this change), and bounds other than 16, 10 and 31 on any
-  unit.
-  A host that BUILDS an `AtaGroup` itself has one member more to
-  forward, which is what made the release a major: com.melcloud's
-  wrapper in `app.mts`, the connector's in `targets.ts`. Both existed
-  to name the failures of a combined write, which the combinations do
-  themselves since 65.1.0 (the bullet after `/zones`): a host that
-  adopts the two releases at once deletes its wrapper, and only a test
-  double still builds a group. A caller of
-  the facades has nothing to change to compile. The published types are
-  held to the contract by `tests/types/facade-surface.ts`: the tests
-  build the Classic classes, never the interfaces a host holds.
+- **A group has no setpoint range, and a Classic zone's write is held to
+  none** (the owner's rule, 2026-12-23; 66.0.0). MELCloud's own API is
+  trusted: `/Group/SetAta` hands ONE state to units of several modes and
+  models, and what each of them does with it is MELCloud's to settle. The
+  setpoint leaves as asked, on the half degree alone (above). The one
+  guard on a setpoint is a UNIT's own write, held within the bounds that
+  unit advertises for the mode: `getTemperatureRange` is on the two ATA
+  device facades and nowhere else. MELCloud Home has no group request, so
+  its building writes each unit apart and each unit's guard applies.
+  Nothing is added around a group write either, neither a read nor an
+  answer worked out in place of MELCloud's.
+  65.0.0 had done otherwise for a day: a range on every `AtaGroup` (the
+  one its units shared, `null` where they differed), and the zone's
+  write held to it, so that 12 asked of units that cool left as 16. No
+  host read the range, and the hold replaced MELCloud's verdict with the
+  SDK's. What MELCloud does with a value a unit does not take is known
+  from the owner's field experience: it may show it for a few minutes,
+  then the setpoint held before comes back. That is its answer, not a
+  defect to make up for here. Pinned on the transport by
+  `tests/contracts/classic-write-wire.test.ts`.
+- `rangeForHomeMode` is TOTAL since 65.0.0, over the mode and over the
+  ends of a pair. A pair is a range when both ends are finite and the
+  lower one is under the upper one, and reads `null` otherwise. Nothing
+  validates what a Classic unit is listed with (`Device` is a loose
+  object), and a clamp to a missing end answers `NaN`, `null` once in
+  JSON. No listing was seen without its bounds: the reader is total so
+  that the first one costs the hold and nothing else. A mode is a STRING
+  among the table's OWN keys (`typeof`, then `Object.hasOwn`): it is a
+  wire value nothing validates, and a plain read of the table answers for
+  every name an object inherits (`constructor`) and takes the key a value
+  coerces to (`['Heat']`). That a pair is THERE stays the type's: the SDK
+  builds the three itself, on both dialects.
 - `resumeSession()` judges by the SIGN-IN ROUND-TRIP, never by the
   session — because two different failures both leave a live session
   standing, and only the round-trip separates them. An ACCEPTED
