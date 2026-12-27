@@ -224,12 +224,12 @@ const writeHolidayMode = async (
 }
 
 // What the Home wire does with a holiday window was live-probed on
-// 2026-11-21, by writes on one unit (CLAUDE.md has the measures): it
-// reads the zoneless bounds on the UNIT's wall clock, arms the window
-// at its start, closes it at its end, and takes no window that has
-// already begun. Every clause below is one of those facts, or what
-// keeps the SDK from sending the wire a window it would store without
-// arming.
+// 2026-11-21, by writes on one unit (`.claude/decisions/settings.md` has
+// the measures): it reads the zoneless bounds on the UNIT's wall clock,
+// arms the window at its start, closes it at its end, and takes no
+// window that has already begun. Every clause below is one of those
+// facts, or what keeps the SDK from sending the wire a window it would
+// store without arming.
 describe('holiday-mode write projection', () => {
   // 17:00 in Paris, 16:00 in London and 11:00 in New York.
   const NOW = Temporal.Instant.from('2026-11-21T16:00:00Z')

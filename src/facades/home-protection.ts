@@ -138,7 +138,7 @@ export const pushHomeFrostProtection = async (
 /**
  * Writes a holiday-mode window to the given unit buckets. The caller
  * speaks its own wall clock; the wire reads a window on each unit's
- * (CLAUDE.md, the holiday-window entry, has the measures), arms it at
+ * (`.claude/decisions/settings.md` has the measures), arms it at
  * its start and closes it at its end. An enabled window therefore goes
  * out as one write per clock the units sit on, each bound the same
  * instant on that clock, and a start that is not a minute ahead of now

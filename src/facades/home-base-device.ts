@@ -68,10 +68,10 @@ export const toHomeProtectionState = (
 /**
  * Maps a Home `/context` holiday descriptor onto the cross-dialect read
  * state; `null` (never configured) passes through. The wire holds a
- * window on its unit's own wall clock (CLAUDE.md, the holiday-window
- * entry, has the measures): the window is read on that clock, a bound
- * in the hour it repeats as its first pass, the wire's zoneless bound
- * telling neither.
+ * window on its unit's own wall clock (`.claude/decisions/settings.md`
+ * has the measures): the window is read on that clock, a bound in the
+ * hour it repeats as its first pass, the wire's zoneless bound telling
+ * neither.
  * @param holidayMode - Wire descriptor, or `null`.
  * @param zones - The two clocks.
  * @param zones.from - The unit's IANA timezone, off its `/context` entry.
@@ -347,9 +347,9 @@ export abstract class HomeBaseDeviceFacade<TData extends HomeDeviceData>
           timestamp,
         }): ErrorLogEntry => ({
           at: timestamp,
-          // The error log is read as UTC wall clock (CLAUDE.md, the
-          // two-clocks entry, says what that rests on): both instants
-          // anchor in UTC.
+          // The error log is read as UTC wall clock
+          // (`.claude/decisions/clocks.md` says what that rests on):
+          // both instants anchor in UTC.
           atEpochMs: toEpochMs(timestamp, 'UTC'),
           code: errorCode,
           deviceId: this.id,

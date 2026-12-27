@@ -202,8 +202,9 @@ export abstract class ClassicBaseFacade<
 
   // One device stands for the zone when its settings live at device
   // level. A sample, not the zone's state: the units of one building
-  // can hold different settings (live-probed 2026-11-21, CLAUDE.md),
-  // though every building measured read the same either way.
+  // can hold different settings (live-probed 2026-11-21,
+  // `.claude/decisions/settings.md`), though every building measured
+  // read the same either way.
   get #anyDeviceId(): ClassicDeviceID {
     const [id] = this.#deviceIds
     if (id === undefined) {
