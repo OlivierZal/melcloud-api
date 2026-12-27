@@ -4,7 +4,8 @@ paths:
   - '/package-lock.json'
   - '/.nvmrc'
   - '/tsconfig*.json'
-  - '/{eslint,typedoc,vitest}.config.{js,ts}'
+  - '/{eslint,vitest}.config.ts'
+  - '/typedoc.config.js'
   - '/sonar-project.properties'
   - '.github/**'
 ---
