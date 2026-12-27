@@ -160,7 +160,7 @@ package root); the rest of 2.3.0's surface — `failureReason`, the streak
 class, the reminder interval — stays the core's and this SDK's. 60.4.0
 pins 2.3.1, whose only change is the three helpers' JSDoc (`@category
 Errors`, and `failureCauseChain` names `failureReason` in code font, no
-longer as a `{@link}` this package cannot resolve — the docs gotcha
+longer as a `{@link}` this package cannot resolve — `tooling.md`,
 under `npm run docs`).
 
 api-core 2.4.0 (adopted with 60.6.0) is behaviour only. A failed
@@ -190,7 +190,7 @@ api-core 2.5.0 (adopted with 62.3.0) adds one option to the redaction
 engine and changes nothing for an SDK that does not pass it:
 `notPersonalUnder`, the enclosing keys under which a personal-data key
 names something else and keeps its value. This repo passes
-`{ settings: ['name'] }` (the personal-data entry under Domain gotchas
+`{ settings: ['name'] }` (the personal-data entry of `redaction.md`
 has the measure and the reasons). The mechanism stays the core's: the
 walk carries the nearest enclosing key, the flat seats (headers, query
 pairs, form-encoded pairs) know none and keep the personal reading, and
