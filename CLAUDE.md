@@ -66,9 +66,9 @@ one is meant.
   change when the point holds, a reasoned reply when it does not. Check a
   claim against its source before acting on it either way.
 - Merge by hand, on the final head, once every check is green, Sonar
-  shows no open issue and no duplication on the pull request, and every
-  thread is settled. Never arm auto-merge on an authored pull request:
-  only the Dependabot lane does.
+  shows no open issue and no duplicated line, on the new code and on the
+  whole project alike, and every thread is settled. Never arm auto-merge
+  on an authored pull request: only the Dependabot lane does.
 - A rule about lint, tsconfig or the shared workflows changes in
   `@olivierzal/configs` and arrives here as a reviewed pin bump.
 
