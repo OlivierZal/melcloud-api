@@ -7,7 +7,7 @@ jobs:
       contents: read
       id-token: write
       packages: write
-    uses: OlivierZal/configs/.github/workflows/reusable-publish.yml@a9e8c269784b437fc8010e4d35840a83f4249896 # v10.3.0
+    uses: OlivierZal/configs/.github/workflows/reusable-publish.yml@ac2f8bc32a13a0bfe9388bc031cc396659fd2365 # v11.0.0
 name: Publish package to GitHub Packages
 on:
   release:
