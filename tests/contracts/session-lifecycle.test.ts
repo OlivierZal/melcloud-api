@@ -129,7 +129,7 @@ const ABSURD_THROTTLE_MINUTES = 2880
 // `ClassicAPI`'s `LOGIN_THROTTLE_ERROR_ID` — MELCloud Classic's login
 // throttle, reported inside a success status like every other Classic
 // refusal (the refusal is a body SHAPE; the exact 2xx code is
-// unverified, see CLAUDE.md).
+// unverified, see `.claude/decisions/session.md`).
 const CLASSIC_THROTTLE_ERROR_ID = 6
 
 // The marker a refused registry cycle carries. Deliberately an
@@ -495,8 +495,9 @@ const answerClassicLogin = (): HttpResponse => {
   // into the shared `AuthenticationError` without reading the status.
   // `OK_STATUS` is this harness's staging choice, not a wire
   // measurement: the exact 2xx code the endpoint answers is unverified
-  // (CLAUDE.md). Only "2xx" is load-bearing here — a non-2xx would
-  // throw inside the transport before the shape was inspected.
+  // (`.claude/decisions/session.md`). Only "2xx" is load-bearing here — a
+  // non-2xx would throw inside the transport before the shape was
+  // inspected.
   return classicWire.login === 'accept'
     ? classicLoginResponse()
     : { data: { LoginData: null }, headers: {}, status: OK_STATUS }

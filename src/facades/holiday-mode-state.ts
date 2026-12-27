@@ -40,9 +40,9 @@ const toCallerClock = (
  * one place that says what "on" means for both wires: the wire's flag
  * until the window's end, and off from it, whatever flag the wire
  * still holds then. MELCloud Home keeps its flag after a window has
- * closed, and what MELCloud Classic keeps is not measured (CLAUDE.md,
- * the holiday-window entry). The end is judged on the wire's own
- * clock, where it was written, and both bounds come back projected
+ * closed, and what MELCloud Classic keeps is not measured
+ * (`.claude/decisions/settings.md`). The end is judged on the wire's
+ * own clock, where it was written, and both bounds come back projected
  * onto the caller's.
  * @param window - The wire's window.
  * @param window.endDate - Its end on the wire's clock, `null` when

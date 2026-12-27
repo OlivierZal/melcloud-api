@@ -1,4 +1,8 @@
-.claude/
+# The agent sessions' own, except the doctrine tracked beside it
+/.claude/*
+!/.claude/decisions/
+!/.claude/rules/
+!/.claude/skills/
 node_modules/
 .env
 .env.*
