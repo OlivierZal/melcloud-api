@@ -27,8 +27,9 @@ The record is `.claude/decisions/writes.md`.
 - A field that a rule derives, such as the companion zone of an
   air-to-water unit, is derived before the flags are computed
   (`deriveUpdateData`), or the unit drops it.
-- The snapshot is the body of the next write: only a sync, or a write's
-  own answer, updates a device model. Reading a group updates none.
+- The snapshot is the body of the next write: only a sync, or what a write
+  sent and was answered, updates a device model. Reading a group updates
+  none.
 - A method that answers a `Result` never wears `@syncDevices()`: it
   resolves on a failure too, and would announce a sync that did not
   happen.
