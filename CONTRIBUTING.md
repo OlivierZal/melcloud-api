@@ -4,7 +4,7 @@ Thanks for considering a contribution. This document describes the local workflo
 
 ## Prerequisites
 
-- Node.js `>= 22.23.0` to install (`.nvmrc` — the family's install floor, derived in `@olivierzal/configs` from the dependency tree it imposes on every consumer: `eslint-plugin-es-x`'s `^22.23.0`); the package itself runs on `>= 22.20.0` (`engines.node` in `package.json`)
+- Node.js 26, which [`.nvmrc`](.nvmrc) names (`nvm use` / `fnm use` pick it up); the package itself runs on `>= 22.20.0` (`engines.node` in `package.json`), and the CI's Node 22 leg is what catches an API that Node 22 lacks
 - npm 10+
 - A GitHub personal access token with the `read:packages` scope, exported as `NODE_AUTH_TOKEN` (the `.npmrc` reads from this env var to fetch `@olivierzal` scoped dependencies)
 

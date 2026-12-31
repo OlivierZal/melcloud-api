@@ -14,9 +14,9 @@ paths:
 
 The record is `.claude/decisions/tooling.md`.
 
-- `engines` is the Homey's Node. `.nvmrc` is the install floor configs
-  derives for the family: it moves with an adoption of configs, never by
-  hand.
+- `.nvmrc` is the Node the family is developed on, `26`, decided in configs.
+  It says nothing of the Homey's, Node 22: `engines` states that one, and
+  the Node 22 leg of the CI is alone in testing on it.
 - An overlay (`eslint.config.ts`, `vitest.config.ts`, the tsconfigs) keeps
   this repository's own verdicts alone, and the record lists every one of
   them: count them again when one changes.
