@@ -140,6 +140,11 @@ one); it is not `engines`, which stays at the device floor (22.20 —
 what the code needs where it runs). It moves with a configs adoption
 that re-derives it, never by hand.
 
+`.nvmrc` stopped naming a floor on 2026-12-31: it is the Node to develop
+on, 26, decided in configs, whose record on dependencies has the reasons
+and the measures. `engines` did not move, and `dist` comes out the same to
+the byte on 22.24.0 and on 26.15.1.
+
 ## The pipelines
 
 - GitHub merge queue is impossible here: the feature is gated on

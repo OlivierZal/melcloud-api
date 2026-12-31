@@ -7,7 +7,7 @@ and the connector `melcloud-mcp`, which pin it exactly.
 
 ESM only. The code runs on the Homey, Node 22.20 or later (`engines`),
 and its flat modules also reach the web pages of the phone app. `.nvmrc`
-names a newer Node, the one the tooling needs. `erasableSyntaxOnly` is on:
+names a newer Node, the one to develop on. `erasableSyntaxOnly` is on:
 no enum, no parameter property, no namespace that exists at run time.
 
 ## Commands
